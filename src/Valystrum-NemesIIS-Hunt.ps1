@@ -12,7 +12,7 @@
     against indicators published by Field Effect, Rapid7 and Tenable (Dec 9-10, 2026).
     Step 9 checks for data exfiltration and stolen ASP.NET machine keys / secrets.
 
-    The script changes NOTHING on the system. Its only write is the CSV report.
+    The script does not intentionally modify system configuration. Writes CSV and JSON reports; reads may generate OS/EDR telemetry. Use only in controlled testing until validated.
 
 .PARAMETER Since
     Start of the hunt window. Default 2026-12-08 (patch release; exploitation began Dec 9).
@@ -28,7 +28,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   1.1.3
+    Version:   1.1.3-BIG-preview.1
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -42,7 +42,10 @@
 [CmdletBinding()]
 param(
     [datetime]$Since = [datetime]'2026-12-08',
-    [string]$OutDir = (Get-Location).Path
+    [string]$OutDir = (Get-Location).Path,
+    [string]$PrivateIocFile,
+    [switch]$IncludeSensitiveDetails,
+    [switch]$RmmExitCode
 )
 
 $ErrorActionPreference = 'Continue'
@@ -202,10 +205,70 @@ $SelfRx = 'NemesIIS-Hunt|Hunt-NemesIIS'   # this script's own file name; never r
 $SuspPath = '\\Windows\\Temp\\|\\AppData\\Local\\Temp\\|\\ProgramData\\[^\\]+\.exe|\\ProgramData\\(netsvc|\.k-)|EdgeComponentStaging|\\Users\\Public\\|\\inetpub\\|winsvc\.exe|nm-helper|\\gp\.exe|\\svc\.exe|iis2\.exe|AGHelper|powershell(\.exe)?["]?\s+.*-(enc|e |encodedcommand|w hidden|windowstyle hidden)|certutil|mshta|-EncodedCommand'
 
 # ----------------------------------------------------------------- helpers
+# BIG preview: never fetch private indicators from a remote location.
+# Require existing local fixed-drive paths and reject reparse points in all ancestors.
+function Test-LocalFixedPath([string]$Path) {
+    if (-not $Path -or $Path -notmatch '^[A-Za-z]:\\' -or $Path.Substring(2).Contains(':')) { return $false }
+    try {
+        $full = [IO.Path]::GetFullPath($Path)
+        $root = [IO.Path]::GetPathRoot($full)
+        if ([IO.DriveInfo]::new($root).DriveType -ne [IO.DriveType]::Fixed) { return $false }
+        $current = $root
+        foreach ($part in ($full.Substring($root.Length) -split '\\')) {
+            if (-not $part) { continue }
+            $current = [IO.Path]::Combine($current, $part)
+            if (-not (Test-Path -LiteralPath $current)) { return $false }
+            $item = Get-Item -LiteralPath $current -Force -ErrorAction Stop
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+        }
+        return $true
+    } catch { return $false }
+}
+function Get-FindingCategory([string]$Check, [string]$Severity) {
+    if ($Check -in 'Patch','Old System.Web loaded in w3wp.exe','Compatibility override (may disable the fix)') { return 'Exposure' }
+    if ($Check -in 'Hash match','Defender relevant detection','Exploit PoC code in Temporary ASP.NET Files') { return 'CompromiseIndicator' }
+    if ($Severity -in 'High','Medium') { return 'Investigation' }
+    return 'Context'
+}
+function Get-Assessment([object[]]$Rows, [object[]]$CoverageRows) {
+    if (@($Rows | Where-Object Category -eq 'CompromiseIndicator').Count) { return 'COMPROMISE_INDICATORS_DETECTED' }
+    if (@($Rows | Where-Object Category -eq 'Investigation').Count) { return 'INVESTIGATION_REQUIRED' }
+    if (@($CoverageRows | Where-Object Status -ne 'Available').Count -or -not $CoverageRows.Count) { return 'ASSESSMENT_INCOMPLETE' }
+    return 'NO_INDICATORS_IDENTIFIED'
+}
+function ConvertTo-SafeCsvField([string]$Value) {
+    if ($Value -match '^[\s\uFEFF]*[=+\-@]' -or $Value -match '^[\t\r\n]') { return "'" + $Value }
+    return $Value
+}
+$Coverage = New-Object System.Collections.Generic.List[object]
+function Add-Coverage([string]$Check,[string]$Status) {
+    $Coverage.Add([pscustomobject]@{ Check = $Check; Status = $Status })
+}
+if (-not (Test-LocalFixedPath $OutDir) -or -not (Test-Path -LiteralPath $OutDir -PathType Container)) {
+    throw 'OutDir must be an existing local fixed-drive directory without reparse points.'
+}
+if ($PrivateIocFile) {
+    if (-not (Test-LocalFixedPath $PrivateIocFile) -or -not (Test-Path -LiteralPath $PrivateIocFile -PathType Leaf)) { throw 'PrivateIocFile must be a local fixed-drive file.' }
+    if ((Get-Item -LiteralPath $PrivateIocFile).Length -gt 1MB) { throw 'Private IOC file exceeds 1 MB.' }
+    $private = Get-Content -LiteralPath $PrivateIocFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    if (-not $private.PSObject.Properties['sha256']) { throw 'Private IOC JSON must contain a sha256 array.' }
+    foreach ($hash in @($private.sha256)) {
+        if ($hash -isnot [string] -or $hash -notmatch '^[0-9a-fA-F]{64}$') { throw 'Invalid private SHA256 indicator.' }
+        $IocHashes[$hash.ToLowerInvariant()] = 'Private configured indicator'
+    }
+}
+if (-not $isAdmin) { Add-Coverage 'Elevation' 'Unavailable' }
+if (-not [Environment]::Is64BitProcess -and [Environment]::Is64BitOperatingSystem) { Add-Coverage '64-bit process' 'Unavailable' }
 $Findings = New-Object System.Collections.Generic.List[object]
 function Add-Finding {
     param([string]$Check, [ValidateSet('High','Medium','Info')][string]$Severity, [string]$Detail)
-    $Findings.Add([pscustomobject]@{ Severity = $Severity; Check = $Check; Detail = $Detail; Host = $env:COMPUTERNAME; Tool = 'Valystrum NemesIIS Hunt' })
+    $category = Get-FindingCategory $Check $Severity
+    # Default to metadata-only output: arbitrary log/command/path content may contain secrets.
+    # Preserve patch status and limited context only where detail is generated from local system metadata.
+    if (-not $IncludeSensitiveDetails -and $Check -notin 'Patch','Old System.Web loaded in w3wp.exe','Process audit','Domain controller','Defender relevant detection','Defender history') {
+        $Detail = '[Evidence details withheld; use restricted evidence collection for investigation]'
+    }
+    $Findings.Add([pscustomobject]@{ Category = $category; Severity = $Severity; Check = $Check; Detail = $Detail; Host = $env:COMPUTERNAME; Tool = 'Valystrum NemesIIS Hunt' })
     $color = @{ High = 'Red'; Medium = 'Yellow'; Info = 'Gray' }[$Severity]
     Write-Host ("  [{0}] {1}: {2}" -f $Severity, $Check, $Detail) -ForegroundColor $color
 }
@@ -217,10 +280,14 @@ function Get-Evt {
     $filter = @{ LogName = $LogName; StartTime = $Since }
     if ($Id) { $filter['Id'] = $Id }
     if ($EndTime) { $filter['EndTime'] = $EndTime }
-    try { Get-WinEvent -FilterHashtable $filter -ErrorAction Stop }
+    try {
+        Get-WinEvent -FilterHashtable $filter -ErrorAction Stop
+        Add-Coverage "$LogName ($($Id -join ','))" 'Available'
+    }
     catch {
         $m = $_.Exception.Message
-        if ($m -match 'No events were found') { return }
+        if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*' -or $m -match 'No events were found') { Add-Coverage "$LogName ($($Id -join ','))" 'NoRecords'; return }
+        Add-Coverage "$LogName ($($Id -join ','))" 'Unavailable'
         if ($m -match 'There is not an event log|could not be found|does not exist') { Write-Host "  (log not present: $LogName)" -ForegroundColor DarkGray; return }
         Write-Host "  (could not read $LogName $($Id -join ','): $m)" -ForegroundColor DarkGray
     }
@@ -239,14 +306,14 @@ function Get-ExePath([string]$CommandLine) {
     return $null
 }
 function Test-FileIoc([string]$Path, [string]$Context) {
-    if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
+    if (-not (Test-LocalFixedPath $Path) -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { Add-Coverage 'File hash path' 'Skipped'; return }
     try {
         $h = (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower()
         if ($IocHashes.ContainsKey($h)) { Add-Finding 'Hash match' 'High' "$Context $Path = $($IocHashes[$h])" }
     } catch {}
 }
 
-Write-Host "Valystrum NemesIIS Hunt v1.1.3 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
+Write-Host "Valystrum NemesIIS Hunt v1.1.3-BIG-preview.1 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
 Write-Host "NemesIIS (CVE-2026-142748) hunt on $env:COMPUTERNAME - window $($Since.ToString('yyyy-MM-dd')) to now" -ForegroundColor Cyan
 
 # ================================================================= 1. Patch status
@@ -296,6 +363,39 @@ elseif ($pending) { Add-Finding 'Patch' 'Medium' 'A restart is pending. If it be
 Add-Finding 'Patch' 'Info' "Last boot: $($os.LastBootUpTime). Compare it with the update install time."
 Add-Finding 'Patch' 'Info' 'Also install the December Windows cumulative update (fixes the related HTTP.sys bug CVE-2026-145705 "IIS2Bleed").'
 
+# ================================================================= BIG Defender detection history
+Write-Section 'BIG: Defender detection history and server role'
+try {
+    $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+    if ($cs.DomainRole -in 4,5) {
+        Add-Finding 'Domain controller' 'Info' 'Domain controller: conduct separate AD compromise assessment if suspicious activity is identified.'
+    }
+    Add-Coverage 'Server role' 'Available'
+} catch { Add-Coverage 'Server role' 'Unavailable' }
+try {
+    $threats = @(Get-MpThreat -ErrorAction Stop)
+    $detections = @(Get-MpThreatDetection -ErrorAction Stop)
+    foreach ($d in $detections) {
+        if (-not $d.InitialDetectionTime -or $d.InitialDetectionTime -lt $Since) { continue }
+        $threat = $threats | Where-Object ThreatID -eq $d.ThreatID | Select-Object -First 1
+        $name = [string]$threat.ThreatName
+        if ($name -match 'SuspVbBreakOut|NemesIIS|WebShell') {
+            Add-Finding 'Defender relevant detection' 'High' ("Relevant Defender malware detection; time={0}; ThreatID={1}; actionSuccess={2}" -f $d.InitialDetectionTime,$d.ThreatID,$d.ActionSuccess)
+        } else {
+            Add-Finding 'Defender other detection' 'Medium' ("ThreatID={0}; time={1}" -f $d.ThreatID,$d.InitialDetectionTime)
+        }
+    }
+    Add-Finding 'Defender history' 'Info' 'Local Defender threat and detection history queried; retention may be incomplete.'
+    Add-Coverage 'Defender cmdlets' 'Available'
+} catch { Add-Coverage 'Defender cmdlets' 'Unavailable' }
+foreach ($e in Get-Evt -LogName 'Microsoft-Windows-Windows Defender/Operational' -Id 1116,1117,1118,1119) {
+    if ($e.Message -match 'SuspVbBreakOut|NemesIIS|WebShell') {
+        Add-Finding 'Defender relevant detection' 'High' ("Defender event {0}; record={1}; time={2}" -f $e.Id,$e.RecordId,$e.TimeCreated)
+    } else {
+        Add-Finding 'Defender other detection' 'Medium' ("Defender event {0}; record={1}; time={2}" -f $e.Id,$e.RecordId,$e.TimeCreated)
+    }
+}
+
 # ================================================================= 2. Windows services
 Write-Section '2. Windows services'
 foreach ($e in Get-Evt -LogName 'System' -Id 7045) {
@@ -315,7 +415,7 @@ foreach ($s in Get-CimInstance Win32_Service -ErrorAction SilentlyContinue) {
         Add-Finding 'Suspicious service' 'High' "$($s.Name) [$($s.State)/$($s.StartMode) as $($s.StartName)]: $pn"
     }
     $exe = Get-ExePath $pn
-    if ($exe -and (Test-Path -LiteralPath $exe -PathType Leaf)) {
+    if ($exe -and (Test-LocalFixedPath $exe) -and (Test-Path -LiteralPath $exe -PathType Leaf)) {
         $sig = Get-AuthenticodeSignature -LiteralPath $exe -ErrorAction SilentlyContinue
         if ($sig -and $sig.Status -ne 'Valid') { Add-Finding 'Unsigned service binary' 'Medium' "$($s.Name): $exe (signature: $($sig.Status))" }
         Test-FileIoc $exe "service $($s.Name):"
@@ -460,7 +560,7 @@ if (Test-Path -LiteralPath $ahc) {
 } else {
     Add-Finding 'IIS config' 'Info' "$ahc not found (IIS not installed, or 32-bit PowerShell)."
 }
-$webRoots = $webRoots | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
+$webRoots = $webRoots | Where-Object { if (Test-LocalFixedPath $_) { $true } else { Add-Coverage 'Web root path' 'Skipped'; $false } } | Select-Object -Unique
 foreach ($r in $webRoots) { Add-Finding 'Web root scanned' 'Info' $r }
 foreach ($r in $webRoots) {
     foreach ($f in Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue) {
@@ -494,7 +594,7 @@ $logPatterns = [ordered]@{
     'Very long repeated character'       = @{ Sev = 'Medium'; Rx = '([^\s])\1{150,}' }
     'Cookieless session segment (S(..))' = @{ Sev = 'Medium'; Rx = '/\((S|A|F|X)\([^)\s]*\)\)' }
 }
-$logDirs = $logDirs | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
+$logDirs = $logDirs | Where-Object { if (Test-LocalFixedPath $_) { $true } else { Add-Coverage 'Log directory path' 'Skipped'; $false } } | Select-Object -Unique
 $logFiles = @(foreach ($ld in $logDirs) { Get-ChildItem -LiteralPath $ld -Recurse -File -Filter *.log -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Since } })
 Add-Finding 'Logs scanned' 'Info' "$($logFiles.Count) log file(s) in: $($logDirs -join '; ')"
 if ($logFiles.Count) {
@@ -790,33 +890,46 @@ foreach ($fw in 'Framework64', 'Framework') {
         if (-not (Test-Path -LiteralPath $tmp)) { continue }
         foreach ($f in Get-ChildItem -LiteralPath $tmp -Recurse -File -Force -ErrorAction SilentlyContinue) {
             if ($f.Extension -notin '.dll', '.vb', '.cs' -or $f.LastWriteTime -lt $Since -or $f.Length -gt 5MB) { continue }
+            if (-not (Test-LocalFixedPath $f.FullName)) { Add-Coverage 'ASP.NET artifact path' 'Skipped'; continue }
+            Test-FileIoc $f.FullName 'ASP.NET generated artifact'
             try { if (Test-PocBytes ([IO.File]::ReadAllBytes($f.FullName))) { Add-Finding 'Exploit PoC code in Temporary ASP.NET Files' 'High' "$($f.FullName) ($($f.LastWriteTime))" } } catch {}
         }
     }
 }
 
-Add-Finding 'Keys/exfil note' 'Info' 'Code running inside w3wp.exe can read web.config and keys without starting a process, so no 9b hits does not prove keys are safe. On any server with a High finding: patch and restart first, then rotate all machine keys (explicit + AutoGenKeys), connection strings and service passwords, and invalidate sessions.'
+Add-Finding 'Keys/exfil note' 'Info' 'Code running inside w3wp.exe can read web.config and keys without starting a process, so no 9b hits does not prove keys are safe. For corroborated compromise, preserve evidence and coordinate containment, recovery, and credential/key rotation through incident response.'
 
 # ================================================================= Summary
 Write-Section 'Summary'
-if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
-$csv = Join-Path $OutDir ("Valystrum-NemesIIS-Hunt_{0}_{1}.csv" -f $env:COMPUTERNAME, (Get-Date -Format 'yyyyMMdd-HHmmss'))
-$Findings | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8
-$high = @($Findings | Where-Object Severity -eq 'High').Count
-$med = @($Findings | Where-Object Severity -eq 'Medium').Count
-Write-Host ("High: {0}   Medium: {1}   Report: {2}" -f $high, $med, $csv) -ForegroundColor Cyan
-if ($high) {
-    Write-Host @'
-HIGH findings = treat the server as compromised:
-  1. Isolate it. Preserve IIS + HTTPERR logs, C:\Windows\Temp, Temporary ASP.NET Files and suspicious files BEFORE changing anything.
-  2. Install the Dec-2026 .NET Framework update + Windows cumulative update, restart.
-  3. Then rotate ASP.NET machine keys (web.config, root web.config, machine.config; clear HKLM\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys
-     and recycle the app pools so new keys are generated), connection strings and service-account passwords; invalidate sessions.
-     Patching does NOT invalidate stolen keys. Rotate on every node of a web farm.
-  4. Remove persistence only after evidence is preserved; rebuild if activity went beyond discovery commands.
-'@ -ForegroundColor Red
-} elseif ($med) {
-    Write-Host 'No published IoC matched, but review the Medium findings.' -ForegroundColor Yellow
-} else {
-    Write-Host 'No IoC matches. Not proof of a clean server if auditing (4688/Sysmon/4104) was off. Patch now.' -ForegroundColor Green
+# The upstream recursive enumeration and historical log scans are not yet comprehensively bounded.
+Add-Coverage 'Full host coverage and resource bounds' 'NotValidated'
+$assessment = Get-Assessment ($Findings.ToArray()) ($Coverage.ToArray())
+$exposure = @($Findings | Where-Object Category -eq 'Exposure')
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$stem = "Valystrum-NemesIIS-Hunt_$($env:COMPUTERNAME)_$stamp-$([guid]::NewGuid().ToString('N'))"
+$csv = Join-Path $OutDir "$stem.csv"
+$json = Join-Path $OutDir "$stem.json"
+$Findings | ForEach-Object {
+    [pscustomobject]@{ Category = $_.Category; Severity = $_.Severity; Check = (ConvertTo-SafeCsvField $_.Check); Detail = (ConvertTo-SafeCsvField $_.Detail); Host = (ConvertTo-SafeCsvField $_.Host); Tool = $_.Tool }
+} | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8 -ErrorAction Stop
+[pscustomobject]@{
+    SchemaVersion = 1
+    ToolVersion = '1.1.3-BIG-preview.1'
+    Host = $env:COMPUTERNAME
+    Since = $Since.ToUniversalTime().ToString('o')
+    Assessment = $assessment
+    ExposureFindings = $exposure
+    Coverage = $Coverage.ToArray()
+    Findings = $Findings.ToArray()
+    SensitiveDetailsIncluded = [bool]$IncludeSensitiveDetails
+} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $json -Encoding UTF8 -ErrorAction Stop
+Write-Host "Assessment: $assessment | Exposure findings: $($exposure.Count) | Reports: $csv ; $json"
+Write-Host 'No finding or missing telemetry is not proof that a server is clean. Patch status is independent of compromise. Correlate with EDR, network telemetry, and incident response evidence.'
+if ($RmmExitCode) {
+    switch ($assessment) {
+        'COMPROMISE_INDICATORS_DETECTED' { exit 2 }
+        'INVESTIGATION_REQUIRED' { exit 1 }
+        'ASSESSMENT_INCOMPLETE' { exit 3 }
+        default { exit 0 }
+    }
 }
