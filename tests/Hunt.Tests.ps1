@@ -53,8 +53,8 @@ Describe 'Exposure and indicator counts' {
         $c.Medium | Should -Be 1
         $c.Exposure | Should -Be 1
     }
-    It 'only lists check names that the script really reports: <_>' -ForEach $ExposureChecks {
-        $Source | Should -Match ("Add-Finding '" + [regex]::Escape($_) + "'")
+    It 'only lists check names that the script really reports' {
+        foreach ($c in $ExposureChecks) { $Source | Should -Match ("Add-Finding '" + [regex]::Escape($c) + "'") -Because $c }
     }
 }
 
