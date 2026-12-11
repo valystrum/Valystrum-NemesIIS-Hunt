@@ -20,6 +20,10 @@
 .PARAMETER OutDir
     Folder for the CSV report. Default: current folder.
 
+.PARAMETER ExitCode
+    Set the process exit code for RMM tools (run it with powershell.exe -File): 0 clean, 1 Medium indicators, 2 High indicators,
+    3 no indicators but something could not be read, 4 no indicators but exposed (unpatched or a setting that can disable the fix).
+
 .EXAMPLE
     # Elevated 64-bit Windows PowerShell:
     Set-ExecutionPolicy -Scope Process Bypass -Force
@@ -28,7 +32,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   1.1.7
+    Version:   1.2.0
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -42,7 +46,8 @@
 [CmdletBinding()]
 param(
     [datetime]$Since = [datetime]'2026-12-08',
-    [string]$OutDir = (Get-Location).Path
+    [string]$OutDir = (Get-Location).Path,
+    [switch]$ExitCode
 )
 
 $ErrorActionPreference = 'Continue'
@@ -222,6 +227,10 @@ function Get-FindingCounts($Rows) {
 }
 # Excel runs a cell that starts with = + - or @ as a formula, and Detail can hold attacker-controlled log or command text.
 function Get-SafeCsvText([string]$Text) { if ($Text -match '^\s*[=+\-@]') { "'" + $Text } else { $Text } }
+# Exit code for -ExitCode. Order matters: an indicator outranks exposure, exposure outranks a coverage gap.
+function Get-HuntExitCode($Counts, [bool]$HasGaps) {
+    if ($Counts.High) { 2 } elseif ($Counts.Medium) { 1 } elseif ($Counts.Exposure) { 4 } elseif ($HasGaps) { 3 } else { 0 }
+}
 function Get-FileBuild([System.Diagnostics.FileVersionInfo]$Info) {
     [version]::new($Info.FileMajorPart, $Info.FileMinorPart, $Info.FileBuildPart, $Info.FilePrivatePart)
 }
@@ -301,7 +310,7 @@ function Test-FileIoc([string]$Path, [string]$Context) {
     } catch {}
 }
 
-Write-Host "Valystrum NemesIIS Hunt v1.1.7 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
+Write-Host "Valystrum NemesIIS Hunt v1.2.0 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
 Write-Host "NemesIIS (CVE-2026-142748) hunt on $env:COMPUTERNAME - window $($Since.ToString('yyyy-MM-dd')) to now" -ForegroundColor Cyan
 
 # ================================================================= 1. Patch status
@@ -451,6 +460,17 @@ try {
         Add-Finding 'Defender exclusion' $sev "$x$(if ($sev -eq 'Info') { ' (review: was it added by you?)' })"
     }
 } catch {}
+# Defender detection history (idea from PR #4). Threat names are not matched: any detection since $Since on a web server deserves a look.
+# shortcut: the Defender event log (1116) is not read when the cmdlets fail (another antivirus, not elevated); add it if people ask.
+try {
+    $detections = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { $_.InitialDetectionTime -ge $Since })
+    $threats = @(Get-MpThreat -ErrorAction SilentlyContinue)
+    foreach ($d in $detections) {
+        $threatName = ($threats | Where-Object ThreatID -eq $d.ThreatID | Select-Object -First 1).ThreatName
+        Add-Finding 'Defender detection' 'Medium' "$($d.InitialDetectionTime): $threatName (action succeeded: $($d.ActionSuccess)) $((@($d.Resources) | Select-Object -First 3) -join '; ')"
+    }
+    Add-Finding 'Defender detection' 'Info' "$($detections.Count) Defender detection(s) since $($Since.ToString('yyyy-MM-dd')). Defender keeps a limited history."
+} catch { Add-Finding 'Defender detection' 'Info' 'Defender detection history could not be read (not elevated, or another antivirus is in use).' }
 
 # ================================================================= 4. Dropped files
 Write-Section '4. Dropped files and hashes'
@@ -901,3 +921,4 @@ EXPOSURE: this server is not fully patched, or a setting can disable the fix. Th
      patching does NOT invalidate stolen keys.
 '@ -ForegroundColor Yellow
 }
+if ($ExitCode) { exit (Get-HuntExitCode $cnt ([bool]$gaps)) }

@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-11
+
+### Added
+- Defender detection history: any Defender detection since `-Since` is reported as Medium (threat name, time, whether the action succeeded, up to three paths). Threat names are not matched. Read through `Get-MpThreatDetection`; it needs the Defender cmdlets and, for full history, an elevated session. Idea from PR #4.
+- `-ExitCode` switch for RMM tools: 0 clean, 1 Medium indicators, 2 High indicators, 3 coverage gaps only, 4 exposed only. The exit code is unchanged without the switch. Idea from PR #4.
+- Tests for the exit codes.
+
+### Fixed
+- The Pester test that checks the exposure check names failed under PowerShell 7 (its data was not available during test discovery). The script itself was not affected.
+
 ## [1.1.7] - 2026-12-11
 
 ### Changed

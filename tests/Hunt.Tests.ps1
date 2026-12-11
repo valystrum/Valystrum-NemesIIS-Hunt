@@ -58,6 +58,19 @@ Describe 'Exposure and indicator counts' {
     }
 }
 
+Describe 'Exit code (-ExitCode)' {
+    It 'returns <Code> for High=<High> Medium=<Medium> Exposure=<Exposure> gaps=<Gaps>' -ForEach @(
+        @{ High = 0; Medium = 0; Exposure = 0; Gaps = $false; Code = 0 }
+        @{ High = 0; Medium = 1; Exposure = 0; Gaps = $false; Code = 1 }
+        @{ High = 1; Medium = 3; Exposure = 1; Gaps = $true;  Code = 2 }
+        @{ High = 0; Medium = 0; Exposure = 1; Gaps = $true;  Code = 4 }
+        @{ High = 0; Medium = 0; Exposure = 0; Gaps = $true;  Code = 3 }
+        @{ High = 0; Medium = 2; Exposure = 1; Gaps = $true;  Code = 1 }
+    ) {
+        Get-HuntExitCode ([pscustomobject]@{ High = $High; Medium = $Medium; Exposure = $Exposure }) $Gaps | Should -Be $Code
+    }
+}
+
 Describe 'CSV formula guard' {
     It 'prefixes <Text>' -ForEach @(
         @{ Text = '=1+1' }, @{ Text = '+cmd' }, @{ Text = '-2' }, @{ Text = '@SUM(A1)' }, @{ Text = "`t=1" }, @{ Text = '  =1' }

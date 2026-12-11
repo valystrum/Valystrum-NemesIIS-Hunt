@@ -4,7 +4,7 @@ This page lists every source behind the indicators and checks in this repository
 one is used, and the rules for trusting it. Nothing here was taken from memory or from a
 single summary: each page or file was downloaded and compared with the script.
 
-**Last verified: 2026-12-11** (version 1.1.6; Sophos CSV rows added after 2026-12-10, Field Effect update 8 and SOCRadar added; MSRC revision 2.1, the CISA KEV entry and the CVE-2026-145705 and CVE-2026-105519 data rechecked; Bitdefender and Rapid7 checked earlier the same day). Indicators change quickly. Check the vendor
+**Last verified: 2026-12-11** (version 1.2.0, no indicator changes since 1.1.6; Sophos CSV rows added after 2026-12-10, Field Effect update 8 and SOCRadar added; MSRC revision 2.1, the CISA KEV entry and the CVE-2026-145705 and CVE-2026-105519 data rechecked; Bitdefender and Rapid7 checked earlier the same day). Indicators change quickly. Check the vendor
 pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add them.
 
 ## Trust rules

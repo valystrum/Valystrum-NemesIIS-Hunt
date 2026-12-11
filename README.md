@@ -40,7 +40,7 @@ machine keys.** Patch, then hunt.
 |---|---|---|
 | 1 | Patch status | `System.Web.dll` build against Microsoft's fixed builds, fix KBs, pending restart, Windows Server 2012 (no fix) |
 | 2 | Windows services | New services (7045/4697), services running from Temp/ProgramData, fake `svchost.exe`, unsigned binaries, hash matches |
-| 3 | Persistence | `WinComponent` / `WinUpdate` / `WinWatchdog` / `MicrosoftEdgeUpdateTask<hex>` tasks, Run keys (incl. app pool hives), Startup folders, new accounts (`svc_iis*`), Defender exclusions |
+| 3 | Persistence | `WinComponent` / `WinUpdate` / `WinWatchdog` / `MicrosoftEdgeUpdateTask<hex>` tasks, Run keys (incl. app pool hives), Startup folders, new accounts (`svc_iis*`), Defender exclusions, Defender detections since `-Since` |
 | 4 | Dropped files | `winsvc.exe`, `svc.exe`, `gp.exe`, `p.ps1`, `s.b64`, `o_xxxxxx.txt`, … in Temp, ProgramData, `C:\Users\Public` |
 | 5 | Web shells | `w<8 hex>.aspx`, `_vti_<6 hex>.aspx`, `svc_<6>.aspx`, `zz_probe.txt`, new/changed web files containing command-execution code, in every IIS site path; new native IIS modules |
 | 6 | IIS / HTTPERR logs | Attacker IPs, Unicode quotes in decoded, encoded and `?` form, WinSxS `default.aspx`, `...` segments, very long URLs, VB source in the URL, cookieless-session URLs |
@@ -100,6 +100,20 @@ Findings are printed in colour and saved to
 | **Info** | Context (versions, folders scanned, keys present) | None |
 
 Patch and configuration findings (a missing update, an old `System.Web.dll` in a running `w3wp.exe`, a compatibility override) are shown as High or Medium in the CSV but counted as **Exposure** in the summary: they mean the server is vulnerable, not that it was attacked. The "compromised" message needs a real indicator. The summary also lists coverage gaps (not elevated, no 4688 events, no Sysmon log, no IIS logs read).
+
+### Exit codes for RMM tools
+
+Add `-ExitCode` and run the script with `powershell.exe -File` (not `Invoke-Command -FilePath`, which drops the code):
+
+| Code | Meaning |
+|---|---|
+| 0 | No indicators, not exposed, everything could be read |
+| 1 | Medium indicators: review |
+| 2 | High indicators: treat as compromised |
+| 3 | No indicators, but something could not be read (see the coverage gaps) |
+| 4 | No indicators, but exposed: unpatched, or a setting that can disable the fix |
+
+An indicator outranks exposure, and exposure outranks a coverage gap. Without `-ExitCode` the exit code is unchanged.
 
 The report never contains secret values, only which kind of secret was found and where.
 
