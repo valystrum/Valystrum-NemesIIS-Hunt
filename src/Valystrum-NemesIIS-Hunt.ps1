@@ -28,7 +28,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   1.1.3
+    Version:   1.1.4
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -78,7 +78,10 @@ $IocIPs = @(
     '103.163.66.187','117.238.234.161','124.222.21.29','130.12.182.25','132.243.175.146','140.235.39.236',
     '144.208.127.163','146.70.147.23','149.104.31.205','149.104.83.63','149.248.17.88','151.243.18.14',
     '153.126.164.182','162.35.108.23','167.172.148.209','177.231.251.14','185.194.53.220','198.104.107.142',
-    '200.125.32.102','206.238.180.72','208.123.119.125'
+    '200.125.32.102','206.238.180.72','208.123.119.125',
+    # Bitdefender IoC CSV 2026_12-nemesiis-iocs.csv (Bitdefender telemetry, updated 2026-12-10): stager, beacon and payload hosts, scanner and follow-on sources
+    '38.33.137.145','38.33.137.163','38.33.129.162','38.33.135.99','212.83.162.37','104.223.123.137',
+    '154.66.106.155','91.92.43.233','149.71.98.81','177.72.161.228'
 )
 $IocDomains = @(
     '179.43.175.22.nip.io','filebin.net','td-pool-01.f1push-eino.workers.dev','gulf.moneroocean.stream',
@@ -119,6 +122,10 @@ $IocHashes = @{
     '958313a5d79f9746dfc993f86b27f14a5b1afde8828c4ce6b1a250317eb2a93e' = 'self-reinstalling implant winsvc.exe / v8agent.exe (Acronis)'
     'a7692814db37ec6303d619f95f42d0448986cd588cd896613f4cc2111a983e53' = 'password-stealer agent p.ps1 (Acronis)'
     'b4997b6a00218a8294a8e43de523380abcf70da14fe68ea6ee3ff9935fab92fe' = 'small PowerShell stager b\p.ps1 (Acronis)'
+    # Bitdefender IoC CSV (Bitdefender telemetry)
+    '0c1abd84493b0f6b8599c643fdfa448c3f48b50035f2df16e09f4d1f803e39b7' = 'ransomware detected as Mallox, run as svchost.<5 random>.exe in System32 (Bitdefender; sample not analyzed)'
+    '56813d5b3e613d332cb471b1a777c111a87cb16bfa568a23b639f7bc16b17666' = 'nvm.exe dropper from 212.83.162.37 (Bitdefender)'
+    'bfb26c32a47b6ddd438b9073067353a3b7dc8083402e7cb5b2330ff89fde023d' = 'file.exe shellcode loader from 104.223.123.137 (Bitdefender)'
 }
 # December 8, 2026 .NET Framework fixes, from Microsoft's MSRC update guide (CVE-2026-142748, revision 2.1).
 # Windows Server 2012 / 2012 R2 have no row: Microsoft lists no fix for them.
@@ -188,7 +195,7 @@ $CmdRegex = @(
     'echo HG[0-9a-fA-F]{8}', 'echo NMT\d', 'hdbnljaf', 'filebin', '169\.254\.169\.254',
     'metadata\.google\.internal', 'wlan show profiles', 'avkiller', 'winsvc\.exe', 'svchost\.exe"?\s+--(bypass|nosb)',
     'AGHelper', 'nm-helper', 'v8agent', 'Swagger/(Display|Define)/ver2', 'AWS_ACCESS_KEY_ID', 'DATABASE_URL',
-    'EdgeComponentStaging', 'ProgramData\\netsvc', 'set /a \d{6,}-1'
+    'EdgeComponentStaging', 'ProgramData\\netsvc', 'set /a \d{6,}-1', 'MARKEROK'
 ) -join '|'
 # Machine-key theft (Field Effect, Rapid7, Huntress): file search, registry, appcmd / aspnet_regiis, in-process reflection
 $MachineKeyRx = 'AutoGenKey|c:"?machineKey|findstr.*machineKey|appcmd(\.exe)?["]?\s+list\s+config\s+.*machineKey|aspnet_regiis(\.exe)?["]?\s+-pdf?\s+.*machineKey|GetApplicationConfig|ValidationKeyInternal|DecryptionKeyInternal|s_autogenKeys'
@@ -246,7 +253,7 @@ function Test-FileIoc([string]$Path, [string]$Context) {
     } catch {}
 }
 
-Write-Host "Valystrum NemesIIS Hunt v1.1.3 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
+Write-Host "Valystrum NemesIIS Hunt v1.1.4 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
 Write-Host "NemesIIS (CVE-2026-142748) hunt on $env:COMPUTERNAME - window $($Since.ToString('yyyy-MM-dd')) to now" -ForegroundColor Cyan
 
 # ================================================================= 1. Patch status
@@ -406,10 +413,17 @@ $fixedPaths = @(
     "$env:windir\Temp\winsvc.exe", "$env:windir\Temp\cve.exe", "$env:windir\Temp\install.ps1",
     # Huntress, Acronis, Kaseya
     "$env:ProgramData\netsvc", "$env:ProgramData\b.bat", "$env:ProgramData\pwsh.exe", "$env:ProgramData\b\p.ps1",
-    "$env:windir\Temp\b.dat", "$env:SystemDrive\Users\Public\ws.b64", "$env:SystemDrive\Users\Public\pot.ps1"
+    "$env:windir\Temp\b.dat", "$env:SystemDrive\Users\Public\ws.b64", "$env:SystemDrive\Users\Public\pot.ps1",
+    # Bitdefender
+    "$env:ProgramData\WinHost\winhost.exe", "$env:SystemDrive\Users\Public\nvm.exe"
 )
 foreach ($p in $fixedPaths) {
     if (Test-Path -LiteralPath $p) { Add-Finding 'IoC file present' 'High' "$p ($((Get-Item -LiteralPath $p -Force).LastWriteTime))"; Test-FileIoc $p 'IoC path' }
+}
+# Bitdefender: ransomware seen as svchost.<5 random>.exe in System32 (sample not analyzed, so the name pattern is Medium)
+foreach ($f in Get-ChildItem -LiteralPath "$env:windir\System32" -Filter 'svchost.*.exe' -File -Force -ErrorAction SilentlyContinue) {
+    Add-Finding 'Odd svchost file name in System32' 'Medium' "$($f.FullName) (created $($f.CreationTime))"
+    Test-FileIoc $f.FullName 'System32'
 }
 $tempDirs = @("$env:windir\Temp")
 $tempDirs += @(Get-Item -Path "$env:SystemDrive\Users\*\AppData\Local\Temp" -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })

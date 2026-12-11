@@ -4,7 +4,7 @@ This page lists every source behind the indicators and checks in this repository
 one is used, and the rules for trusting it. Nothing here was taken from memory or from a
 single summary: each page or file was downloaded and compared with the script.
 
-**Last verified: 2026-12-11** (version 1.1.3; Rapid7 re-checked after its 2026-12-11 update; Sophos IoC CSV added). Indicators change quickly. Check the vendor
+**Last verified: 2026-12-11** (version 1.1.4; Bitdefender IoC CSV added; Rapid7 and Sophos checked earlier the same day). Indicators change quickly. Check the vendor
 pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add them.
 
 ## Trust rules
@@ -35,6 +35,7 @@ pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add
 | [Rapid7: NemesIIS technical analysis](https://www.rapid7.com/blog/post/etr-nemesiis-cve-2026-142748-critical-unauthenticated-remote-code-execution-in-microsoft-net-framework/) (2026-12-09, updated 2026-12-11) | Exploitation source IPs (20 after the 2026-12-11 update), Cobalt Strike C2 and loader hash, Cobalt Strike URIs, the machine-key command lines |
 | [Huntress: Exploitation of NemesIIS](https://www.huntress.com/blog/nemesiis-exploitation-iis-aspnet) (updated 2026-12-10) and its [IOC CSV on GitHub](https://github.com/huntresslabs/threat-intel/blob/main/2026/2026-12/20261210_IoC_NemesIIS.csv) | Miner, loader and web shell hosts and hashes; `_vti_<6hex>.aspx` web shells; `MicrosoftEdgeUpdateTask<4hex>` persistence; machine-key discovery commands; the in-memory `m15.dll` module; generated-source markers of the public PoC |
 | [Sophos X-Ops: NemesIIS exploitation targets ASP.NET machine keys](https://sophos.com/en-us/blog/nemesiis-exploitation-targets-asp-net-machine-keys) (2026-12-09, updated 2026-12-10) and its [IoC CSV](https://github.com/sophoslabs/IoCs/blob/master/NemesIIS_IOCs_Dec2026.csv) | 33 payload / staging host IPs marked "From Sophos telemetry" and one SHA-256 (`winhost.exe`), read from the original CSV (about 150 rows). The CSV is mostly SHA-1 hashes and URLs, so only the IPs and the one SHA-256 are used |
+| [Bitdefender: Technical Advisory on NemesIIS](https://www.bitdefender.com/en-us/blog/businessinsights/technical-advisory-nemesiis-rce-in-iis-and-aspnet-framework-cve-2026-142748) (2026-12-09, updated 2026-12-10) and its [IoC CSV](https://github.com/bitdefender/malware-ioc/blob/master/2026_12-nemesiis-iocs.csv) (76 rows, last changed 2026-12-10 23:22 UTC) | 10 stager, payload and source IPs, 3 SHA-256 (Mallox sample, `nvm.exe`, `file.exe`), dropped-file paths, `MARKEROK`. Bitdefender's own telemetry; the Mallox label is a detection name on a sample it did not analyze |
 | [Acronis TRU: NemesIIS campaign advisory (PDF)](https://staticfiles.acronis.com/downloads/f4ac6eeae76bb39628ca00a8a0aa0c42) and [blog](https://www.acronis.com/en/blog/posts/critical-nemesiis-vulnerability-in-iis-and-aspnet-what-you-need-to-know/) (2026-12-10) | Extra hashes and C2/payload hosts, the hidden `svc_iis*` administrator, Defender exclusions for `C:\ProgramData\netsvc`, the second-wave and password-stealer indicators |
 
 ## Corroborating sources (behaviour, context)
@@ -49,6 +50,7 @@ pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add
 | [ThreatDefence](https://threatdefence.com/article/nemesiis-cve-2026-142748-iis-aspnet-rce-patching-hunting) | Cross-checks of Cobalt Strike indicators and patch steps |
 | [CERT-EU 2026-024](https://www.cert.europa.eu/publications/security-advisories/2026-024/) | Hunting leads and the warning that request indicators are not validated; WAF notes |
 | [Tenable FAQ](https://www.tenable.com/blog/cve-2026-142748-nemesiis-faq-remote-code-execution-in-microsoft-iis-asp-net-framework) | Context only (no indicators). Its "not yet exploited" line is out of date: see MSRC |
+| [Truesec](https://www.truesec.com/hub/blog/iis2bleed-cve-2026-145705), [Kudelski](https://kudelskisecurity.com/research/iis2bleed) | Context for IIS2Bleed (CVE-2026-145705): leaks `web.config`, including an explicit `machineKey`, over HTTP/2 or HTTP/3; no exploitation reported as of 2026-12-10; no indicators. Not used for the script: the log pattern and registry values come partly from a summary of Kudelski's page |
 | [HawkEye](https://hawk-eye.io/2026/12/nemesiis-patching-does-not-close-this-one/), [Prophet Security](https://www.prophetsecurity.ai/blog/nemesiis) | Cross-checks of machine-key theft and patch-then-rotate advice |
 
 ## What was checked in 1.1.0
@@ -77,8 +79,10 @@ pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add
 
 ## Not used, or not read
 
-- **Could not be read by automated access:** Akamai and Qualys (both returned HTTP 403), and Blackpoint Cyber (HTTP 403 on 2026-12-11).
+- **Could not be read by automated access:** Akamai and Qualys (both returned HTTP 403), Blackpoint Cyber and BleepingComputer (HTTP 403 on 2026-12-11), and SentinelOne (HTTP 429).
 - **Read on 2026-12-11, no new indicators:** Searchlight (advisory and write-up), watchTowr (report and FAQ), VulnCheck and Corelight. They list no public IPs or hashes beyond lab addresses and version numbers, so nothing was added from them.
+- **Read on 2026-12-11, nothing added:** [Previdian](https://blog.previdian.com/nemesiis-cve-2026-142748-what-we-know-so-far/) (ten honeypot source IPs and the user agents and headers of public PoCs: left out by the trust rules) and [nemesiis.org](https://nemesiis.org/) (an aggregator with no indicators; its fixed builds match MSRC, except Win11 26H2 where it lists .NET 4.8.1 build 4.8.10011.0, which is above the minimum the script uses).
+- **Bitdefender:** the advisory was read in full. Its two hunting-query files were not read. Left out on purpose: the `38.33.137.0/24` range (the script matches single addresses), MD5 hashes, the in-memory `Travel.dll`, and the generic file names `updater.exe` and `client.exe` (new executables in `C:\Users\Public` are already reported as Medium).
 - **Not read:** GreyNoise (its live tracker is dynamic) and the Huntress Sigma and YARA gists. Where a vendor only cites them, the script does too.
 - **Left out of the Sophos CSV on purpose:** SHA-1 hashes (the script matches SHA-256 only), domains and URLs on shared services (pastebin, catbox, filebin, GitHub raw, workers.dev, lhr.life, pinggy, nip.io, sslip.io, webhook.site) or that may be compromised legitimate sites, `169.254.169.254` (a cloud metadata address), and the rows with no note (`149.104.111.71` and `59.96.60.100` are already listed from other vendors, `149.104.111.81` is not marked as telemetry). The output-file markers in the Sophos blog table were read in the original text on 2026-12-11; the script already covered all of them except `nem_<8 hex>.txt`.
 - **Left out on purpose:** the user agents Rapid7 added on 2026-12-11 (`NemesIIS-PoC`, `Nemesiis-cve-2026-142748-weaponized`, `NemesIIS-Killworld-Go/1.0`, `NemesIIS-Key-Go/1.0`; names of public PoC tools that attackers can change), the honeypot addresses in SRA, the scanner addresses in Recon, the

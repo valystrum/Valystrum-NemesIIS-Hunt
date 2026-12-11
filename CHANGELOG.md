@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-12-11
+
+### Added
+- IoC: 10 IPs and 3 SHA-256 hashes from the Bitdefender IoC CSV (Bitdefender telemetry): stager, beacon and payload hosts, the `nvm.exe` dropper, the `file.exe` loader and a Mallox-labelled ransomware sample.
+- Dropped-file check for `C:\ProgramData\WinHost\winhost.exe` and `C:\Users\Public\nvm.exe`; command-line marker `MARKEROK`.
+- Medium finding for a file named `svchost.<x>.exe` in `C:\Windows\System32` (name pattern of the ransomware Bitdefender saw).
+- Test that the IP list has no duplicates.
+
 ## [1.1.3] - 2026-12-11
 
 ### Added
