@@ -252,6 +252,19 @@ function Get-FindingCounts($Rows) {
 }
 # Excel runs a cell that starts with = + - or @ as a formula, and Detail can hold attacker-controlled log or command text.
 function Get-SafeCsvText([string]$Text) { if ($Text -match '^\s*[=+\-@]') { "'" + $Text } else { $Text } }
+# Telemetry coverage states (section 12). The gap states are the ones that mean "could not inspect", which feed the exit code.
+$script:CoverageStates    = @('Not configured', 'Not available', 'Access denied', 'Read failed', 'No relevant events', 'Successfully inspected')
+$script:CoverageGapStates = @('Not configured', 'Not available', 'Access denied', 'Read failed')
+# Map a Get-WinEvent / IO failure message to a coverage state so a failure is recorded, not hidden. A source with zero
+# matching events ('No relevant events') is deliberately distinct from one that could not be inspected.
+function Get-CoverageStateFromError([string]$Message) {
+    switch -regex ($Message) {
+        'No events were found'                                              { 'No relevant events'; break }
+        '[Aa]ccess is denied|UnauthorizedAccess|unauthorized|[Dd]enied'     { 'Access denied'; break }
+        'not an event log|could not be found|does not exist|No such|is not present|not supported' { 'Not available'; break }
+        default                                                             { 'Read failed' }
+    }
+}
 # Short, stable fingerprint of a value: first 4 bytes of its SHA-256, so redacted evidence can still be correlated.
 function Get-ShortHash([string]$Value) {
     try {
@@ -823,6 +836,24 @@ function Add-Finding {
     Write-Host ("  [{0}] {1}: {2}" -f $Severity, $Check, $Detail) -ForegroundColor $color
 }
 function Write-Section([string]$Title) { Write-Host "`n=== $Title ===" -ForegroundColor Cyan }
+
+# --- Telemetry coverage (section 12): record what could and could not be inspected, one distinct state per source.
+$script:Coverage = [ordered]@{}
+function Set-Coverage([string]$Source, [string]$State, [string]$Detail = '') {
+    if ($script:CoverageStates -notcontains $State) { $State = 'Read failed' }
+    $script:Coverage[$Source] = [pscustomobject]@{ Source = $Source; State = $State; Detail = $Detail }
+}
+# Probe one event log cheaply (list it, then peek a single in-window event) and classify it without reading the whole log.
+function Get-LogState([string]$LogName, [int[]]$Ids) {
+    try { $info = Get-WinEvent -ListLog $LogName -ErrorAction Stop }
+    catch { return [pscustomobject]@{ State = (Get-CoverageStateFromError $_.Exception.Message); Detail = $LogName } }
+    if (-not $info.IsEnabled) { return [pscustomobject]@{ State = 'Not configured'; Detail = 'log disabled' } }
+    $fh = @{ LogName = $LogName; StartTime = $Since }; if ($Ids) { $fh['Id'] = $Ids }
+    try { $peek = @(Get-WinEvent -FilterHashtable $fh -MaxEvents 1 -ErrorAction Stop) }
+    catch { return [pscustomobject]@{ State = (Get-CoverageStateFromError $_.Exception.Message); Detail = '' } }
+    if ($peek.Count) { [pscustomobject]@{ State = 'Successfully inspected'; Detail = '' } }
+    else { [pscustomobject]@{ State = 'No relevant events'; Detail = '' } }
+}
 
 # Safe Get-WinEvent: never passes a null StartTime, never throws on "no events" / missing log.
 function Get-Evt {
@@ -1419,6 +1450,38 @@ Invoke-RequestCorrelation -Records $SuspiciousRequests -WindowMinutes $Correlati
 
 Add-Finding 'Keys/exfil note' 'Info' 'Code running inside w3wp.exe can read web.config and keys without starting a process, so no 9b hits does not prove keys are safe. On any server with a High finding: patch and restart first, then rotate all machine keys (explicit + AutoGenKeys), connection strings and service passwords, and invalidate sessions.'
 
+# ================================================================= Telemetry coverage (section 12)
+Write-Section 'Telemetry coverage'
+# IIS W3C and HTTPERR come from the single log pass above; a source with 0 in-window events is not the same as one not read.
+$w3cFiles  = @($logFiles | Where-Object { $_.Name -notlike 'httperr*' })
+$herrFiles = @($logFiles | Where-Object { $_.Name -like 'httperr*' })
+Set-Coverage 'IIS W3C logs' $(if ($w3cFiles.Count) { 'Successfully inspected' } elseif ($logDirs.Count) { 'No relevant events' } else { 'Not available' }) "$($w3cFiles.Count) file(s) in window"
+Set-Coverage 'HTTPERR logs' $(if ($herrFiles.Count) { 'Successfully inspected' } elseif ($logDirs.Count) { 'No relevant events' } else { 'Not available' }) "$($herrFiles.Count) file(s) in window"
+if ($logNotes.Count) { Set-Coverage 'Log traversal' 'Read failed' ($logNotes -join '; ') }
+if ($OnlyIisLogs) {
+    foreach ($src in 'Security 4688 process events', 'Sysmon process telemetry', 'PowerShell 4104 logs', 'File auditing (4663)', 'Defender detection history', 'Temporary ASP.NET Files', 'IIS configuration', 'Registry (patch state, keys)') {
+        Set-Coverage $src 'Not available' 'skipped in -OnlyIisLogs mode'
+    }
+} else {
+    $s = Get-LogState 'Security' 4688;                                 Set-Coverage 'Security 4688 process events' $s.State $(if ($s.Detail) { $s.Detail } else { "$n4688 event(s); 0 can also mean process auditing is off" })
+    $s = Get-LogState 'Microsoft-Windows-Sysmon/Operational' @(1, 3);  Set-Coverage 'Sysmon process telemetry' $s.State $s.Detail
+    $s = Get-LogState 'Microsoft-Windows-PowerShell/Operational' 4104; Set-Coverage 'PowerShell 4104 logs' $s.State $s.Detail
+    $s = Get-LogState 'Security' 4663;                                 Set-Coverage 'File auditing (4663)' $s.State $s.Detail
+    try { [void](Get-MpThreatDetection -ErrorAction Stop); Set-Coverage 'Defender detection history' 'Successfully inspected' }
+    catch { Set-Coverage 'Defender detection history' 'Not available' 'Defender cmdlets unavailable (other AV, or not elevated)' }
+    $aspTmp = @('Framework64', 'Framework' | ForEach-Object { $fw = $_; 'v4.0.30319', 'v2.0.50727' | ForEach-Object { "$env:windir\Microsoft.NET\$fw\$_\Temporary ASP.NET Files" } }) | Where-Object { Test-Path -LiteralPath $_ }
+    Set-Coverage 'Temporary ASP.NET Files' $(if (@($aspTmp).Count) { 'Successfully inspected' } else { 'Not available' }) "$(@($aspTmp).Count) dir(s)"
+    Set-Coverage 'IIS configuration' $(if (Test-Path -LiteralPath $ahc) { 'Successfully inspected' } else { 'Not available' }) $ahc
+    Set-Coverage 'Registry (patch state, keys)' $(if (Test-Path 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP') { 'Successfully inspected' } else { 'Not available' }) ''
+}
+foreach ($k in $script:Coverage.Keys) {
+    $c = $script:Coverage[$k]
+    $col = if ($c.State -eq 'Successfully inspected') { 'Green' } elseif ($c.State -eq 'No relevant events') { 'Gray' } else { 'Yellow' }
+    Write-Host ("  {0,-30} {1}{2}" -f $c.Source, $c.State, $(if ($c.Detail) { " - $($c.Detail)" } else { '' })) -ForegroundColor $col
+    $et = if ($script:CoverageGapStates -contains $c.State) { 'CoverageGap' } else { 'Context' }
+    Add-Finding ("Coverage: {0}" -f $c.Source) 'Info' ("{0}{1}" -f $c.State, $(if ($c.Detail) { " - $($c.Detail)" } else { '' })) -EvidenceType $et
+}
+
 # ================================================================= Summary
 Write-Section 'Summary'
 if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
@@ -1432,12 +1495,11 @@ if ($Json) {
 $cnt = Get-FindingCounts $Findings
 $high = $cnt.High; $med = $cnt.Medium
 Write-Host ("Indicators - High: {0}   Medium: {1}   Exposure (patch/config): {2}   Report: {3}" -f $high, $med, $cnt.Exposure, $csv) -ForegroundColor Cyan
+# Gaps are derived from the coverage table above: any source that could not be inspected limits confidence.
 $gaps = @()
 if (-not $isAdmin) { $gaps += 'not elevated' }
-if (-not $n4688) { $gaps += 'no 4688 process-creation events' }
-if (-not (Get-WinEvent -ListLog 'Microsoft-Windows-Sysmon/Operational' -ErrorAction SilentlyContinue)) { $gaps += 'no Sysmon log' }
-if (-not $logFiles.Count) { $gaps += 'no IIS log files read' }
-if ($gaps) { Write-Host ('Coverage gaps: ' + ($gaps -join '; ') + '. Findings may be missing.') -ForegroundColor Yellow }
+foreach ($c in $script:Coverage.Values) { if ($script:CoverageGapStates -contains $c.State) { $gaps += ("{0} ({1})" -f $c.Source, $c.State) } }
+if ($gaps) { Write-Host ('Coverage gaps: ' + ($gaps -join '; ') + '. Findings may be missing; an exit code of 3 reflects limited coverage, not a verdict.') -ForegroundColor Yellow }
 if ($high) {
     Write-Host @'
 HIGH findings need urgent investigation as a LIKELY compromise (a High finding is high-urgency, not proof):

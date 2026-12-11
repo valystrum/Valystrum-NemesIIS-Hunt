@@ -844,3 +844,27 @@ Describe 'Offline log traversal (Phase D)' {
         (Get-BoundedFiles (Join-Path $TestDrive 'nope') '.log').Files.Count | Should -Be 0
     }
 }
+
+
+Describe 'Telemetry coverage states (Phase D)' {
+    It 'defines the six documented states' {
+        $CoverageStates.Count | Should -Be 6
+        $CoverageStates | Should -Contain 'No relevant events'
+        $CoverageStates | Should -Contain 'Successfully inspected'
+    }
+    It 'maps "<Msg>" to <State>' -ForEach @(
+        @{ Msg = 'No events were found matching the specified selection criteria.'; State = 'No relevant events' }
+        @{ Msg = 'Attempted to perform an unauthorized operation.';                 State = 'Access denied' }
+        @{ Msg = 'Access is denied';                                                State = 'Access denied' }
+        @{ Msg = 'There is not an event log on the localhost computer that matches'; State = 'Not available' }
+        @{ Msg = 'The RPC server is unavailable';                                   State = 'Read failed' }
+        @{ Msg = '';                                                                State = 'Read failed' }
+    ) {
+        Get-CoverageStateFromError $Msg | Should -Be $State
+    }
+    It 'keeps gap states valid and distinct from the good states' {
+        foreach ($g in $CoverageGapStates) { $CoverageStates | Should -Contain $g }
+        $CoverageGapStates | Should -Not -Contain 'Successfully inspected'
+        $CoverageGapStates | Should -Not -Contain 'No relevant events'
+    }
+}
