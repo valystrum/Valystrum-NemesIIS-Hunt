@@ -28,7 +28,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   1.1.6
+    Version:   1.1.7
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -210,6 +210,18 @@ function Get-FixedOsRevision {
     }
 }
 # Four-part numeric file version (FileVersion strings carry a "built by" suffix that [version] cannot parse).
+# Findings that say the server is exposed (unpatched, or a setting that can disable the fix), not that it was attacked.
+$ExposureChecks = 'Patch', 'Old System.Web loaded in w3wp.exe', 'Compatibility override (may disable the fix)'
+function Get-FindingCounts($Rows) {
+    $ind = @($Rows | Where-Object { $_.Check -notin $ExposureChecks })
+    [pscustomobject]@{
+        High     = @($ind | Where-Object Severity -eq 'High').Count
+        Medium   = @($ind | Where-Object Severity -eq 'Medium').Count
+        Exposure = @($Rows | Where-Object { $_.Check -in $ExposureChecks -and $_.Severity -ne 'Info' }).Count
+    }
+}
+# Excel runs a cell that starts with = + - or @ as a formula, and Detail can hold attacker-controlled log or command text.
+function Get-SafeCsvText([string]$Text) { if ($Text -match '^\s*[=+\-@]') { "'" + $Text } else { $Text } }
 function Get-FileBuild([System.Diagnostics.FileVersionInfo]$Info) {
     [version]::new($Info.FileMajorPart, $Info.FileMinorPart, $Info.FileBuildPart, $Info.FilePrivatePart)
 }
@@ -289,7 +301,7 @@ function Test-FileIoc([string]$Path, [string]$Context) {
     } catch {}
 }
 
-Write-Host "Valystrum NemesIIS Hunt v1.1.6 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
+Write-Host "Valystrum NemesIIS Hunt v1.1.7 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
 Write-Host "NemesIIS (CVE-2026-142748) hunt on $env:COMPUTERNAME - window $($Since.ToString('yyyy-MM-dd')) to now" -ForegroundColor Cyan
 
 # ================================================================= 1. Patch status
@@ -854,10 +866,16 @@ Add-Finding 'Keys/exfil note' 'Info' 'Code running inside w3wp.exe can read web.
 Write-Section 'Summary'
 if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
 $csv = Join-Path $OutDir ("Valystrum-NemesIIS-Hunt_{0}_{1}.csv" -f $env:COMPUTERNAME, (Get-Date -Format 'yyyyMMdd-HHmmss'))
-$Findings | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8
-$high = @($Findings | Where-Object Severity -eq 'High').Count
-$med = @($Findings | Where-Object Severity -eq 'Medium').Count
-Write-Host ("High: {0}   Medium: {1}   Report: {2}" -f $high, $med, $csv) -ForegroundColor Cyan
+$Findings | Select-Object Severity, Check, @{ n = 'Detail'; e = { Get-SafeCsvText $_.Detail } }, Host, Tool | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8
+$cnt = Get-FindingCounts $Findings
+$high = $cnt.High; $med = $cnt.Medium
+Write-Host ("Indicators - High: {0}   Medium: {1}   Exposure (patch/config): {2}   Report: {3}" -f $high, $med, $cnt.Exposure, $csv) -ForegroundColor Cyan
+$gaps = @()
+if (-not $isAdmin) { $gaps += 'not elevated' }
+if (-not $n4688) { $gaps += 'no 4688 process-creation events' }
+if (-not (Get-WinEvent -ListLog 'Microsoft-Windows-Sysmon/Operational' -ErrorAction SilentlyContinue)) { $gaps += 'no Sysmon log' }
+if (-not $logFiles.Count) { $gaps += 'no IIS log files read' }
+if ($gaps) { Write-Host ('Coverage gaps: ' + ($gaps -join '; ') + '. Findings may be missing.') -ForegroundColor Yellow }
 if ($high) {
     Write-Host @'
 HIGH findings = treat the server as compromised:
@@ -870,6 +888,16 @@ HIGH findings = treat the server as compromised:
 '@ -ForegroundColor Red
 } elseif ($med) {
     Write-Host 'No published IoC matched, but review the Medium findings.' -ForegroundColor Yellow
+} elseif ($gaps) {
+    Write-Host 'No published IoC matched in what could be read (see the coverage gaps). Not proof of a clean server.' -ForegroundColor Yellow
 } else {
-    Write-Host 'No IoC matches. Not proof of a clean server if auditing (4688/Sysmon/4104) was off. Patch now.' -ForegroundColor Green
+    Write-Host 'No IoC matches. Not proof of a clean server if auditing (4688/Sysmon/4104) was off.' -ForegroundColor Green
+}
+if ($cnt.Exposure) {
+    Write-Host @'
+EXPOSURE: this server is not fully patched, or a setting can disable the fix. That alone does not mean it was attacked.
+  1. Install the Dec-2026 .NET Framework update + Windows cumulative update, then restart.
+  2. If it was reachable from untrusted networks since the patch release (2026-12-08), rotate ASP.NET machine keys and secrets afterwards:
+     patching does NOT invalidate stolen keys.
+'@ -ForegroundColor Yellow
 }

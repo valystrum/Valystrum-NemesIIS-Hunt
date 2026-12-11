@@ -99,6 +99,8 @@ Findings are printed in colour and saved to
 | **Medium** | Suspicious, not a known indicator | Review manually |
 | **Info** | Context (versions, folders scanned, keys present) | None |
 
+Patch and configuration findings (a missing update, an old `System.Web.dll` in a running `w3wp.exe`, a compatibility override) are shown as High or Medium in the CSV but counted as **Exposure** in the summary: they mean the server is vulnerable, not that it was attacked. The "compromised" message needs a real indicator. The summary also lists coverage gaps (not elevated, no 4688 events, no Sysmon log, no IIS logs read).
+
 The report never contains secret values, only which kind of secret was found and where.
 
 ## If there are High findings

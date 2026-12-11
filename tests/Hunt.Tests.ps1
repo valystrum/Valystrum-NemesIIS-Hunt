@@ -41,6 +41,34 @@ Describe 'IoC data' {
     }
 }
 
+Describe 'Exposure and indicator counts' {
+    It 'does not count an unpatched server as a compromise' {
+        $c = Get-FindingCounts @([pscustomobject]@{ Check = 'Patch'; Severity = 'High' }, [pscustomobject]@{ Check = 'Patch'; Severity = 'Info' })
+        $c.High | Should -Be 0
+        $c.Exposure | Should -Be 1
+    }
+    It 'still counts real indicators' {
+        $c = Get-FindingCounts @([pscustomobject]@{ Check = 'Web shell request'; Severity = 'High' }, [pscustomobject]@{ Check = 'Suspicious service'; Severity = 'Medium' }, [pscustomobject]@{ Check = 'Compatibility override (may disable the fix)'; Severity = 'Medium' })
+        $c.High | Should -Be 1
+        $c.Medium | Should -Be 1
+        $c.Exposure | Should -Be 1
+    }
+    It 'only lists check names that the script really reports: <_>' -ForEach $ExposureChecks {
+        $Source | Should -Match ("Add-Finding '" + [regex]::Escape($_) + "'")
+    }
+}
+
+Describe 'CSV formula guard' {
+    It 'prefixes <Text>' -ForEach @(
+        @{ Text = '=1+1' }, @{ Text = '+cmd' }, @{ Text = '-2' }, @{ Text = '@SUM(A1)' }, @{ Text = "`t=1" }, @{ Text = '  =1' }
+    ) {
+        (Get-SafeCsvText $Text) | Should -Be ("'" + $Text)
+    }
+    It 'leaves normal text alone' -ForEach @(@{ Text = 'PID 4 pool x' }, @{ Text = '3 log file(s) in: C:\inetpub\logs' }, @{ Text = '' }) {
+        (Get-SafeCsvText $Text) | Should -Be $Text
+    }
+}
+
 Describe 'Command-line detection' {
     It 'flags <Line>' -ForEach @(
         @{ Line = 'cmd /c whoami&echo RCE:&set /a 12345678-1' }

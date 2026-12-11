@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.7] - 2026-12-11
+
+### Changed
+- Exposure is no longer reported as compromise. Patch findings, an old `System.Web.dll` in a running `w3wp.exe` and compatibility overrides are counted as "Exposure"; the "treat the server as compromised" message now needs a real indicator. An exposed server gets its own message: patch, restart, and rotate machine keys if it was reachable since 2026-12-08.
+- The summary lists coverage gaps (not elevated, no 4688 events, no Sysmon log, no IIS log files read) and no longer prints a green all-clear when something could not be read.
+- The CSV `Detail` column is prefixed with a quote when it starts with `=`, `+`, `-` or `@`, so Excel does not run log or command text as a formula.
+- Tests for the counts, the exposure check names and the CSV guard.
+
 ## [1.1.6] - 2026-12-11
 
 ### Added
