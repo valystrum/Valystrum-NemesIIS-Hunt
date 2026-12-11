@@ -595,3 +595,70 @@ Describe 'Request normalization (B2)' {
         { Get-UrlFeatures '/a%ZZ%%2' 'x=%' } | Should -Not -Throw
     }
 }
+
+Describe 'Behavioural rules (B3 / NEM-HTTP-*)' {
+    BeforeAll {
+        $script:EvidenceTypes = 'Exposure', 'ExploitationAttempt', 'PotentialExecutionArtifact', 'PostExploitationActivity', 'Persistence', 'PotentialDataExfiltration', 'ConfirmedCompromiseEvidence', 'CoverageGap', 'Context'
+        function Rec([string]$Stem, [string]$Query, [string]$Ua = '', [string]$Status = '200') {
+            [pscustomobject]@{ UriStem = $Stem; UriQuery = $Query; UserAgent = $Ua; HttpStatus = $Status }
+        }
+        function FiredIds($rec) { @((Invoke-NemRules $rec).RuleId) }
+    }
+
+    It 'has seven rules, each with valid metadata' {
+        @($NemRules).Count | Should -Be 7
+        foreach ($r in $NemRules) {
+            $r.Id           | Should -Match '^NEM-HTTP-\d{3}$'
+            $r.Severity     | Should -BeIn @('High', 'Medium', 'Info')
+            $r.EvidenceType | Should -BeIn $EvidenceTypes
+            $r.Confidence   | Should -BeIn @('Low', 'Moderate', 'High')
+        }
+    }
+
+    # --- positive ---
+    It 'NEM-HTTP-001 flags encoded VB compilation injection' {
+        FiredIds (Rec '/WinSxS/x/default.aspx' '%23If%20P=0') | Should -Contain 'NEM-HTTP-001'
+    }
+    It 'NEM-HTTP-001 flags the double-encoded variant' {
+        FiredIds (Rec '/WinSxS/x/default.aspx' '%2523If%20P=0') | Should -Contain 'NEM-HTTP-001'
+    }
+    It 'NEM-HTTP-004 flags a cookieless traversal request' {
+        FiredIds (Rec '/app/(S(abcdef))/x' 'p=..%2f..%2f..%2fweb.config') | Should -Contain 'NEM-HTTP-004'
+    }
+    It 'NEM-HTTP-005 flags suspicious ASP.NET target variations' {
+        FiredIds (Rec '/winsxs/amd64/default.aspx' 'a=..%2f..%2f..%2f..%2f&c=Public+Class+X') | Should -Contain 'NEM-HTTP-005'
+    }
+    It 'NEM-HTTP-002 flags combined response manipulation' {
+        FiredIds (Rec '/x.aspx' 'p=Response.Write(1);Response.End()') | Should -Contain 'NEM-HTTP-002'
+    }
+    It 'NEM-HTTP-006 flags a dynamic response-marker header' {
+        FiredIds (Rec '/x.aspx' 'p=Response.AddHeader(%22X-NemesIIS%22,%22v%22)') | Should -Contain 'NEM-HTTP-006'
+    }
+    It 'NEM-HTTP-003 flags a calculated-output execution check' {
+        FiredIds (Rec '/x.aspx' 'p=Response.Write(12345678-1)') | Should -Contain 'NEM-HTTP-003'
+    }
+    It 'NEM-HTTP-007 flags a community-reported scanner User-Agent' {
+        FiredIds (Rec '/' '' 'nemesiis-cve-2026-142748-weaponized') | Should -Contain 'NEM-HTTP-007'
+    }
+
+    # --- negative ---
+    It 'does not flag <Case>' -ForEach @(
+        @{ Case = 'a Firefox UA';                     Stem = '/';                      Query = '';                                    Ua = 'Mozilla/5.0+(Windows+NT+10.0;+rv:137.0)+Gecko/20100101+Firefox/137.0' }
+        @{ Case = 'a Chrome UA';                      Stem = '/';                      Query = '';                                    Ua = 'Mozilla/5.0+(Windows+NT+10.0)+AppleWebKit/537.36+Chrome/131.0' }
+        @{ Case = 'an ordinary aspx request';         Stem = '/store/item.aspx';       Query = 'id=42&page=2';                        Ua = '' }
+        @{ Case = 'a single Response.Write mention';  Stem = '/blog/post.aspx';        Query = 'note=I+called+Response.Write+once';    Ua = '' }
+        @{ Case = 'a legitimate numeric expression';  Stem = '/calc.aspx';             Query = 'total=1000-50';                       Ua = '' }
+        @{ Case = 'a long but benign URL';            Stem = ('/' + ('seg/' * 400));   Query = '';                                    Ua = '' }
+        @{ Case = 'an App_Code path alone';           Stem = '/App_Code/helper.ashx';  Query = '';                                    Ua = '' }
+    ) {
+        FiredIds (Rec $Stem $Query $Ua) | Should -BeNullOrEmpty
+    }
+    It 'HTTP status alone drives nothing (200 and 403)' {
+        FiredIds (Rec '/store/item.aspx' 'id=1' '' '200') | Should -BeNullOrEmpty
+        FiredIds (Rec '/store/item.aspx' 'id=1' '' '403') | Should -BeNullOrEmpty
+    }
+
+    It 'bounded regex fails closed on catastrophic input instead of hanging' {
+        Test-RxTimed (('a' * 35) + '!') '^(a+)+$' | Should -BeFalse
+    }
+}

@@ -453,6 +453,105 @@ function Get-UrlFeatures([string]$Stem, [string]$Query) {
     }
 }
 
+# ----------------------------------------------------------------- behavioural NemesIIS rules (NEM-HTTP-*)
+# Each rule looks for a COMBINATION of indicators in a normalized request, never a single generic keyword, so ordinary
+# ASP.NET traffic does not trip them. Rules return matched-indicator labels; they never claim successful execution.
+# HTTP status is deliberately NOT an indicator (an attempt is not a compromise). Regex runs under a time budget.
+# Each rule's Test receives one context object: .Record (the parsed request) and .Features (Get-UrlFeatures output).
+$script:RxTimeout = [timespan]::FromSeconds(2)
+function Test-RxTimed([string]$Text, [string]$Pattern) {
+    if (-not $Text) { return $false }
+    try { return [regex]::IsMatch($Text, $Pattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase, $RxTimeout) }
+    catch [System.Text.RegularExpressions.RegexMatchTimeoutException] { return $false }  # pathological input: fail closed
+}
+# Response-object tokens (literal, lower-case) counted by NEM-HTTP-002.
+$script:RespTokens = @('httpcontext.current.response', 'response.headers', 'response.write', 'response.flush',
+    'response.end', 'response.addheader', 'response.appendheader', 'response.clear')
+
+$script:NemRules = @(
+    @{ Id = 'NEM-HTTP-001'; Title = 'VB.NET compilation injection'; Severity = 'Medium'; EvidenceType = 'ExploitationAttempt'; Confidence = 'Moderate'
+       Test = {
+           param($c)
+           $f = $c.Features; $d = $f.DecodedLower; $ind = @()
+           if (Test-RxTimed $d '#if\b|#const\b|#externalsource')                          { $ind += 'vb-conditional-compile' }
+           if (Test-RxTimed $d 'shared\s+sub\s+new|\bsub\s+new\b')                          { $ind += 'shared-sub-new' }
+           if ($f.HasUnicodeLineSep -or $f.HasUnicodeQuote)                                 { $ind += 'unicode-control' }
+           if (Test-RxTimed $d 'winsxs|temporary asp\.net files|app_code|/default\.aspx|/logon\.aspx') { $ind += 'aspnet-compile-path' }
+           if ($f.HasTraversal -or $f.HasCookieless -or $f.DoubleEncoded)                   { $ind += 'evasion-structure' }
+           $anchored = ($ind -contains 'vb-conditional-compile') -or ($ind -contains 'shared-sub-new')
+           if ($anchored -and $ind.Count -ge 2) { $ind } else { @() }
+       } }
+    @{ Id = 'NEM-HTTP-002'; Title = 'HTTP response manipulation'; Severity = 'Medium'; EvidenceType = 'ExploitationAttempt'; Confidence = 'Moderate'
+       Test = {
+           param($c)
+           $ind = @(); foreach ($t in $RespTokens) { if ($c.Features.DecodedLower.Contains($t)) { $ind += $t } }
+           if ($ind.Count -ge 2) { $ind } else { @() }   # >=2 distinct response calls; one alone is ordinary app code
+       } }
+    @{ Id = 'NEM-HTTP-003'; Title = 'Calculated-output execution check'; Severity = 'High'; EvidenceType = 'ExploitationAttempt'; Confidence = 'High'
+       Test = {
+           param($c)
+           $d = $c.Features.DecodedLower
+           $ctx = Test-RxTimed $d 'response\.write|response\.addheader|response\.appendheader|x-nemesiis|x-marker'
+           $arith = Test-RxTimed $d '\d{3,}\s*[-+*]\s*\d+'   # big arithmetic written to the response; value not evaluated
+           if ($ctx -and $arith) { @('response-context', 'calculated-output') } else { @() }
+       } }
+    @{ Id = 'NEM-HTTP-004'; Title = 'Cookieless traversal'; Severity = 'Medium'; EvidenceType = 'ExploitationAttempt'; Confidence = 'Moderate'
+       Test = {
+           param($c)
+           $f = $c.Features
+           if ($f.HasCookieless -and ($f.HasTraversal -or $f.HasRepeatedTraversal -or $f.HasEncodedBackslash -or $f.HasEncodedSlash -or $f.HasRepeatedSep)) {
+               @('cookieless', 'encoded-traversal')
+           } else { @() }
+       } }
+    @{ Id = 'NEM-HTTP-005'; Title = 'Suspicious ASP.NET target variation'; Severity = 'Medium'; EvidenceType = 'ExploitationAttempt'; Confidence = 'Moderate'
+       Test = {
+           param($c)
+           $f = $c.Features; $d = $f.DecodedLower; $ind = @()
+           if (Test-RxTimed $d 'winsxs')                                                    { $ind += 'winsxs' }
+           if (Test-RxTimed $d '\bx86\b|amd64|wow64')                                        { $ind += 'arch-variant' }
+           if (Test-RxTimed $d '/default\.aspx|/logon\.aspx|\.ashx|\.asmx|app_code|temporary asp\.net files') { $ind += 'aspnet-target' }
+           if ($f.HasRepeatedSep -or $f.HasRepeatedTraversal)                               { $ind += 'repeated-separators' }
+           if (Test-RxTimed $d 'public\s+class|imports\s+system|\bsub\s+new\b|<%@|<%=')      { $ind += 'vb-source' }
+           if ($ind.Count -ge 3) { $ind } else { @() }   # combination of >=3 keeps normal apps quiet
+       } }
+    @{ Id = 'NEM-HTTP-006'; Title = 'Dynamic response-marker header'; Severity = 'Medium'; EvidenceType = 'ExploitationAttempt'; Confidence = 'Moderate'
+       Test = {
+           param($c)
+           $d = $c.Features.DecodedLower
+           $hdr = Test-RxTimed $d 'response\.(addheader|appendheader|headers)'
+           $marker = Test-RxTimed $d 'x-[a-z0-9][a-z0-9-]{1,30}'   # a custom response marker header, any value (not hardcoded)
+           if ($hdr -and $marker) { @('response-header-set', 'custom-marker-header') } else { @() }
+       } }
+    @{ Id = 'NEM-HTTP-007'; Title = 'Community-reported scanner User-Agent'; Severity = 'Info'; EvidenceType = 'ExploitationAttempt'; Confidence = 'Low'
+       Test = {
+           param($c)
+           $ua = ''
+           if ($c.Record.PSObject.Properties['UserAgent']) { $ua = ([string]$c.Record.UserAgent).ToLowerInvariant().Replace('+', ' ') }
+           # Community-observed only; User-Agents are trivially spoofed, so Low confidence and never used for attribution.
+           if (Test-RxTimed $ua 'nemesis-killworld-go|nemesiis-cve-2026-142748-weaponized') { @('scanner-user-agent') } else { @() }
+       } }
+)
+
+# Run every rule over one normalized request record; emit a match object per rule that fires.
+function Invoke-NemRules($Record) {
+    $stem  = if ($Record.PSObject.Properties['UriStem'])  { [string]$Record.UriStem }  else { '' }
+    $query = if ($Record.PSObject.Properties['UriQuery']) { [string]$Record.UriQuery } else { '' }
+    $c = [pscustomobject]@{ Record = $Record; Features = (Get-UrlFeatures $stem $query) }
+    foreach ($rule in $NemRules) {
+        $ind = & $rule.Test $c
+        if ($ind -and @($ind).Count -gt 0) {
+            [pscustomobject]@{
+                RuleId            = $rule.Id
+                Title             = $rule.Title
+                Severity          = $rule.Severity
+                EvidenceType      = $rule.EvidenceType
+                Confidence        = $rule.Confidence
+                MatchedIndicators = @($ind)
+            }
+        }
+    }
+}
+
 # ----------------------------------------------------------------- helpers
 $Findings = New-Object System.Collections.Generic.List[object]
 function Add-Finding {
