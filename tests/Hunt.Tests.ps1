@@ -534,3 +534,64 @@ Describe 'IIS/HTTPERR log parser (B1)' {
         ConvertTo-W3CTimestamp 'not-a-date' 'nope' | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Request normalization (B2)' {
+    It 'keeps the original stem and query' {
+        $f = Get-UrlFeatures '/app/default.aspx' 'a=1&b=2'
+        $f.StemRaw  | Should -Be '/app/default.aspx'
+        $f.QueryRaw | Should -Be 'a=1&b=2'
+    }
+    It 'single percent-decodes without flagging double encoding' {
+        $f = Get-UrlFeatures '/a%2Fb' ''
+        $f.StemDecoded     | Should -Be '/a/b'
+        $f.DecodeDepth     | Should -Be 1
+        $f.DoubleEncoded   | Should -BeFalse
+        $f.HasEncodedSlash | Should -BeTrue
+    }
+    It 'detects double encoding and still sees the encoded token' {
+        $f = Get-UrlFeatures '/a%252Fb' ''
+        $f.StemDecoded     | Should -Be '/a/b'
+        $f.DecodeDepth     | Should -Be 2
+        $f.DoubleEncoded   | Should -BeTrue
+        $f.HasEncodedSlash | Should -BeTrue
+    }
+    It 'bounds decode depth' {
+        (Get-UrlFeatures '/a%25252fb' '').DecodeDepth | Should -BeLessOrEqual 3
+    }
+    It 'flags <Token>' -ForEach @(
+        @{ Token = 'encoded backslash'; Stem = '/a%5Cb'; Prop = 'HasEncodedBackslash' }
+        @{ Token = 'encoded hash';      Stem = '/a%23b'; Prop = 'HasEncodedHash' }
+    ) {
+        (Get-UrlFeatures $Stem '').$Prop | Should -BeTrue
+    }
+    It 'decodes Unicode quotes and separators to their characters' {
+        (Get-UrlFeatures '/a%E2%80%9Cb' '').HasUnicodeQuote   | Should -BeTrue
+        (Get-UrlFeatures '/a%EF%BC%82b' '').HasUnicodeQuote   | Should -BeTrue
+        (Get-UrlFeatures '/a%E2%80%A8b' '').HasUnicodeLineSep | Should -BeTrue
+    }
+    It 'detects traversal and repeated traversal' {
+        (Get-UrlFeatures '/a/../b' '').HasTraversal               | Should -BeTrue
+        (Get-UrlFeatures '/a/..%2f..%2fb' '').HasRepeatedTraversal | Should -BeTrue
+    }
+    It 'detects an ASP.NET cookieless element' {
+        (Get-UrlFeatures '/app/(S(abcdef))/default.aspx' '').HasCookieless | Should -BeTrue
+    }
+    It 'does not flag a normal request' {
+        $f = Get-UrlFeatures '/store/products/item.aspx' 'id=42&page=2'
+        $f.DoubleEncoded       | Should -BeFalse
+        $f.HasEncodedBackslash | Should -BeFalse
+        $f.HasUnicodeQuote     | Should -BeFalse
+        $f.HasUnicodeLineSep   | Should -BeFalse
+        $f.HasTraversal        | Should -BeFalse
+        $f.HasCookieless       | Should -BeFalse
+        $f.HasRepeatedSep      | Should -BeFalse
+    }
+    It 'bounds very long input' {
+        $f = Get-UrlFeatures ('/' + ('a' * 20000)) ('q=' + ('b' * 20000))
+        $f.StemRaw.Length  | Should -BeLessOrEqual 8192
+        $f.QueryRaw.Length | Should -BeLessOrEqual 8192
+    }
+    It 'does not throw on malformed encoding' {
+        { Get-UrlFeatures '/a%ZZ%%2' 'x=%' } | Should -Not -Throw
+    }
+}

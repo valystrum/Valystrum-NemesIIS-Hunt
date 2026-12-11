@@ -392,6 +392,67 @@ function ConvertFrom-HttpErrLogFile {
     } $MaxRecords
 }
 
+# ----------------------------------------------------------------- request normalization (bounded, non-destructive)
+# Turn a raw URI stem/query into decoded forms plus structural feature flags the behavioural rules correlate on.
+# Both the original and the decoded text are kept. Input length and decode depth are bounded; content is never executed.
+$script:UrlMaxLen = 8192          # analyse at most this many characters of the stem and of the query
+$script:UrlMaxDecodeDepth = 3     # stop after this many percent-decode passes (bounds double/triple encoding)
+
+# Repeatedly percent-decode until stable or MaxDepth is reached. Malformed escapes are left as-is (never throws).
+# Returns the final text, the number of passes, and every intermediate step (so encoded tokens are visible at any depth).
+function Expand-PercentEncoding([string]$Text, [int]$MaxDepth) {
+    if ($null -eq $Text) { $Text = '' }
+    $steps = New-Object System.Collections.Generic.List[string]
+    $steps.Add($Text)
+    $cur = $Text; $depth = 0
+    while ($depth -lt $MaxDepth) {
+        $next = $null
+        try { $next = [uri]::UnescapeDataString($cur) } catch { break }
+        if ($next -eq $cur) { break }
+        $cur = $next; $steps.Add($cur); $depth++
+    }
+    [pscustomobject]@{ Text = $cur; Depth = $depth; Steps = $steps }
+}
+
+function Get-UrlFeatures([string]$Stem, [string]$Query) {
+    if ($null -eq $Stem)  { $Stem = '' }
+    if ($null -eq $Query) { $Query = '' }
+    if ($Stem.Length  -gt $UrlMaxLen) { $Stem  = $Stem.Substring(0, $UrlMaxLen) }
+    if ($Query.Length -gt $UrlMaxLen) { $Query = $Query.Substring(0, $UrlMaxLen) }
+
+    $ds = Expand-PercentEncoding $Stem  $UrlMaxDecodeDepth
+    $dq = Expand-PercentEncoding $Query $UrlMaxDecodeDepth
+    $decStem = $ds.Text; $decQuery = $dq.Text
+    $decBoth = $decStem + '?' + $decQuery
+    $maxDepth = [math]::Max($ds.Depth, $dq.Depth)
+    # Every decode step, lower-cased: lets us see an encoded token (%5c, %2f, ...) at whatever depth it appears.
+    $allLower = ((@($ds.Steps) + @($dq.Steps)) -join ' ').ToLowerInvariant()
+
+    # Unicode characters to look for in the DECODED text, built from code points so the source stays ASCII.
+    $uQuoteL = [char]0x201C; $uQuoteR = [char]0x201D; $uFull = [char]0xFF02
+    $uLine = [char]0x2028;  $uPara = [char]0x2029
+
+    [pscustomobject]@{
+        StemRaw              = $Stem
+        QueryRaw             = $Query
+        StemDecoded          = $decStem
+        QueryDecoded         = $decQuery
+        DecodedLower         = $decBoth.ToLowerInvariant()
+        DecodeDepth          = $maxDepth
+        DoubleEncoded        = ($maxDepth -ge 2)
+        HasEncodedBackslash  = ($allLower -match '%5c')
+        HasEncodedSlash      = ($allLower -match '%2f')
+        HasEncodedHash       = ($allLower -match '%23')
+        HasEncodedSpace      = ($allLower -match '%20') -or $Query.Contains('+')
+        HasUnicodeQuote      = $decBoth.Contains($uQuoteL) -or $decBoth.Contains($uQuoteR) -or $decBoth.Contains($uFull)
+        HasUnicodeLineSep    = $decBoth.Contains($uLine) -or $decBoth.Contains($uPara)
+        HasTraversal         = ($decBoth -match '\.\.[\\/]')
+        HasRepeatedTraversal = ([regex]::Matches($decBoth, '\.\.[\\/]').Count -ge 2)
+        HasCookieless        = ($Stem -match '\([A-Za-z]\(')
+        HasRepeatedSep       = ($allLower -match '(?:[\\/]|%2f|%5c){4,}')
+    }
+}
+
 # ----------------------------------------------------------------- helpers
 $Findings = New-Object System.Collections.Generic.List[object]
 function Add-Finding {
