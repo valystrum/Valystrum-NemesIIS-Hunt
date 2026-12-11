@@ -53,7 +53,8 @@ param(
     [string]$OutDir = (Get-Location).Path,
     [switch]$ExitCode,
     [string]$PrivateIocFile,
-    [int]$CorrelationMinutes = 15
+    [int]$CorrelationMinutes = 15,
+    [switch]$Json
 )
 
 $ErrorActionPreference = 'Continue'
@@ -249,6 +250,46 @@ function Get-FindingCounts($Rows) {
 }
 # Excel runs a cell that starts with = + - or @ as a formula, and Detail can hold attacker-controlled log or command text.
 function Get-SafeCsvText([string]$Text) { if ($Text -match '^\s*[=+\-@]') { "'" + $Text } else { $Text } }
+# Short, stable fingerprint of a value: first 4 bytes of its SHA-256, so redacted evidence can still be correlated.
+function Get-ShortHash([string]$Value) {
+    try {
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $b = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes([string]$Value)); $sha.Dispose()
+        -join ($b[0..3] | ForEach-Object { $_.ToString('x2') })
+    } catch { 'nohash' }
+}
+# Redact sensitive VALUES before export while keeping structure, so an analyst still sees what was present but not the secret.
+# Keys/secrets become a short hash reference for correlation. Runs only on exported text; the console keeps the operator's raw view.
+function Protect-Evidence([string]$Text) {
+    if (-not $Text) { return $Text }
+    $t = [regex]::Replace($Text, '(validation|decryption)Key\s*=\s*"?[0-9A-Fa-f]{16,}"?', '${1}Key=[REDACTED-KEY]', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    $ev = { param($m) $m.Groups[1].Value + $m.Groups[2].Value + '[REDACTED:' + (Get-ShortHash $m.Groups[3].Value) + ']' }
+    $t = [regex]::Replace($t, '\b(password|passwd|pwd|pass|token|apikey|api_key|client_secret|secret|authorization|auth|sessionid|session|__viewstate|__eventvalidation|viewstategenerator|cookie|bearer)\b(\s*[:=]\s*(?:bearer\s+|basic\s+)?)([^\s&;"]{4,})', $ev, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    $t
+}
+# One-line next step keyed off the evidence category (shown in the RecommendedAction column).
+function Get-RecommendedAction([string]$EvidenceType) {
+    switch ($EvidenceType) {
+        'Exposure'                    { 'Apply the December fix and restart, then confirm the build.' }
+        'ExploitationAttempt'         { 'Review the source IP and its related requests; confirm whether anything succeeded.' }
+        'PotentialExecutionArtifact'  { 'Preserve and analyze the artifact; confirm whether code ran.' }
+        'PostExploitationActivity'    { 'Investigate as an active intrusion and preserve evidence.' }
+        'Persistence'                 { 'Preserve evidence, then remove the persistence and find how it was created.' }
+        'PotentialDataExfiltration'   { 'Determine what was exposed and rotate the affected secrets and keys.' }
+        'ConfirmedCompromiseEvidence' { 'Treat as a compromise: begin incident response and rotate all secrets.' }
+        'CoverageGap'                 { 'Enable the missing telemetry and re-run to raise confidence.' }
+        default                       { 'Review for context.' }
+    }
+}
+# Projection used for both CSV and JSON export. Keeps the original columns first (backward compatible), appends the structured
+# fields, and redacts the free-text fields. $ForCsv also applies the spreadsheet formula-injection guard.
+function Get-ReportRows($Rows, [bool]$ForCsv) {
+    $Rows | Select-Object Severity, Check,
+        @{ n = 'Detail'; e = { $d = Protect-Evidence ([string]$_.Detail); if ($ForCsv) { Get-SafeCsvText $d } else { $d } } },
+        Host, Tool, EvidenceType, Confidence, RuleId, TimestampUTC, SourceFile, SourceLineNumber, SourceIP, HttpMethod, HttpStatus,
+        @{ n = 'MatchedIndicators'; e = { $m = Protect-Evidence ([string]$_.MatchedIndicators); if ($ForCsv) { Get-SafeCsvText $m } else { $m } } },
+        CorrelationId, RecommendedAction
+}
 # Exit code for -ExitCode. Order matters: an indicator outranks exposure, exposure outranks a coverage gap.
 function Get-HuntExitCode($Counts, [bool]$HasGaps) {
     if ($Counts.High) { 2 } elseif ($Counts.Medium) { 1 } elseif ($Counts.Exposure) { 4 } elseif ($HasGaps) { 3 } else { 0 }
@@ -617,7 +658,7 @@ function Invoke-IisLogScan {
             }
             # (b) staged-file read-back (section 9e)
             if ($stagedRx -and $stem -match $stagedRx -and $status -eq '200') {
-                Add-Finding 'Possible staged-file download' 'High' "$ip GET $stem (HTTP 200, $bytes bytes) $ts. A staged file was served over HTTP; confirm whether it held sensitive data." -EvidenceType PotentialDataExfiltration
+                Add-Finding 'Possible staged-file download' 'High' "$ip GET $stem (HTTP 200, $bytes bytes) $ts. A staged file was served over HTTP; confirm whether it held sensitive data." -EvidenceType PotentialDataExfiltration -Extra @{ SourceIP = $ip; SourceFile = (Split-Path $rec.SourceFile -Leaf); SourceLineNumber = $rec.LineNumber; HttpMethod = [string]$rec.HttpMethod; HttpStatus = $status; TimestampUTC = $ts }
                 $hitPat.Add('staged-download'); $hitSev.Add('High')
             }
             # (c) attacker-IP / exploit-request summary (section 9)
@@ -634,7 +675,7 @@ function Invoke-IisLogScan {
                     $ruleCount++
                     $snip = $stem; if ($query) { $snip += '?' + $query }
                     if ($snip.Length -gt 300) { $snip = $snip.Substring(0, 300) + '...' }
-                    Add-Finding ("IIS rule {0}: {1}" -f $m.RuleId, $m.Title) $m.Severity ("{0} {1} HTTP {2} [{3}] {4}:{5} {6}" -f $ts, $ip, $status, ($m.MatchedIndicators -join ','), (Split-Path $rec.SourceFile -Leaf), $rec.LineNumber, $snip) -EvidenceType $m.EvidenceType -Confidence $m.Confidence -RuleId $m.RuleId
+                    Add-Finding ("IIS rule {0}: {1}" -f $m.RuleId, $m.Title) $m.Severity ("{0} {1} HTTP {2} [{3}] {4}:{5} {6}" -f $ts, $ip, $status, ($m.MatchedIndicators -join ','), (Split-Path $rec.SourceFile -Leaf), $rec.LineNumber, $snip) -EvidenceType $m.EvidenceType -Confidence $m.Confidence -RuleId $m.RuleId -Extra @{ SourceIP = $ip; SourceFile = (Split-Path $rec.SourceFile -Leaf); SourceLineNumber = $rec.LineNumber; HttpMethod = [string]$rec.HttpMethod; HttpStatus = $status; MatchedIndicators = $m.MatchedIndicators; TimestampUTC = $ts }
                     $hitPat.Add($m.RuleId); $hitRule.Add($m.RuleId); $hitSev.Add($m.Severity)
                     if ($ruleCount -ge $MaxRuleFindings) { break }
                 }
@@ -657,7 +698,7 @@ function Invoke-IisLogScan {
         foreach ($h in $patHits[$name]) { Add-Finding "IIS log: $name" $LogPatterns[$name].Sev $h }
     }
     foreach ($s in $stats.Values | Sort-Object Bytes -Descending) {
-        Add-Finding 'Attacker-IP / exploit requests in IIS logs' 'Medium' ("{0}: {1} request(s), {2} with HTTP 200, {3:N0} bytes in responses, {4} -> {5}, URIs: {6}. A 200 shows a response was sent, not that code ran." -f $s.IP, $s.Requests, $s.OK, $s.Bytes, $s.First, $s.Last, ($s.Uris.Keys -join ' ')) -EvidenceType ExploitationAttempt
+        Add-Finding 'Attacker-IP / exploit requests in IIS logs' 'Medium' ("{0}: {1} request(s), {2} with HTTP 200, {3:N0} bytes in responses, {4} -> {5}, URIs: {6}. A 200 shows a response was sent, not that code ran." -f $s.IP, $s.Requests, $s.OK, $s.Bytes, $s.First, $s.Last, ($s.Uris.Keys -join ' ')) -EvidenceType ExploitationAttempt -Extra @{ SourceIP = $s.IP }
     }
     if ($noBytes) { Add-Finding 'IIS logging' 'Info' 'sc-bytes is not logged on some sites, so response sizes are unknown. Enable "Bytes Sent (sc-bytes)" in IIS Logging fields.' }
     $script:SuspiciousRequests = $suspicious
@@ -687,7 +728,7 @@ function Publish-Correlation($Cluster, $ProcessSignals, $WindowMinutes) {
         if ($near.Count) { $telem = ' Host process activity in the same window: ' + ((@($near | ForEach-Object { $_.Image } | Sort-Object -Unique)) -join ', ') + ' (timing overlap only; not proof this request caused it).' }
     }
     $sitePart = if ($c[0].SiteId) { " (site $($c[0].SiteId))" } else { '' }
-    Add-Finding 'Related exploitation sequence' $sev ("NEM-CORR-001: {0}{1} made {2} suspicious request(s) {3} -> {4}. Patterns: {5}. HTTP status: {6}. Evidence: {7}.{8} Correlated by client IP within a {9}-minute window; timing is not proof of causation, and in-process execution can leave no child process." -f $c[0].ClientIp, $sitePart, $c.Count, $first, $last, ($patterns -join ','), $statusDist, $refs, $telem, $WindowMinutes) -EvidenceType ExploitationAttempt -Confidence $conf -RuleId 'NEM-CORR-001'
+    Add-Finding 'Related exploitation sequence' $sev ("NEM-CORR-001: {0}{1} made {2} suspicious request(s) {3} -> {4}. Patterns: {5}. HTTP status: {6}. Evidence: {7}.{8} Correlated by client IP within a {9}-minute window; timing is not proof of causation, and in-process execution can leave no child process." -f $c[0].ClientIp, $sitePart, $c.Count, $first, $last, ($patterns -join ','), $statusDist, $refs, $telem, $WindowMinutes) -EvidenceType ExploitationAttempt -Confidence $conf -RuleId 'NEM-CORR-001' -Extra @{ CorrelationId = ('CORR-' + (Get-ShortHash ("$($c[0].ClientIp)|$first"))); SourceIP = $c[0].ClientIp }
 }
 function Invoke-RequestCorrelation {
     param([object[]]$Records, [int]$WindowMinutes = 15, [object[]]$ProcessSignals)
@@ -724,11 +765,21 @@ function Add-Finding {
         [string]$Detail,
         [ValidateSet('Exposure','ExploitationAttempt','PotentialExecutionArtifact','PostExploitationActivity','Persistence','PotentialDataExfiltration','ConfirmedCompromiseEvidence','CoverageGap','Context')][string]$EvidenceType,
         [ValidateSet('Low','Moderate','High')][string]$Confidence,
-        [string]$RuleId
+        [string]$RuleId,
+        [hashtable]$Extra
     )
     if (-not $EvidenceType) { $EvidenceType = Get-DefaultEvidenceType $Check $Severity }
     if (-not $Confidence) { $Confidence = @{ High = 'High'; Medium = 'Moderate'; Info = 'Low' }[$Severity] }
-    $Findings.Add([pscustomobject]@{ Severity = $Severity; Check = $Check; Detail = $Detail; EvidenceType = $EvidenceType; Confidence = $Confidence; RuleId = $RuleId; Host = $env:COMPUTERNAME; Tool = 'Valystrum NemesIIS Hunt' })
+    $x = if ($Extra) { $Extra } else { @{} }
+    $reco = if ($x.ContainsKey('RecommendedAction')) { [string]$x['RecommendedAction'] } else { Get-RecommendedAction $EvidenceType }
+    $mi = if ($x.ContainsKey('MatchedIndicators')) { (@($x['MatchedIndicators']) -join ',') } else { '' }
+    $Findings.Add([pscustomobject]@{
+            Severity = $Severity; Check = $Check; Detail = $Detail; EvidenceType = $EvidenceType; Confidence = $Confidence; RuleId = $RuleId
+            TimestampUTC = [string]$x['TimestampUTC']; SourceFile = [string]$x['SourceFile']; SourceLineNumber = [string]$x['SourceLineNumber']
+            SourceIP = [string]$x['SourceIP']; HttpMethod = [string]$x['HttpMethod']; HttpStatus = [string]$x['HttpStatus']
+            MatchedIndicators = $mi; CorrelationId = [string]$x['CorrelationId']; RecommendedAction = $reco
+            Host = $env:COMPUTERNAME; Tool = 'Valystrum NemesIIS Hunt'
+        })
     $color = @{ High = 'Red'; Medium = 'Yellow'; Info = 'Gray' }[$Severity]
     Write-Host ("  [{0}] {1}: {2}" -f $Severity, $Check, $Detail) -ForegroundColor $color
 }
@@ -1298,7 +1349,12 @@ Add-Finding 'Keys/exfil note' 'Info' 'Code running inside w3wp.exe can read web.
 Write-Section 'Summary'
 if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
 $csv = Join-Path $OutDir ("Valystrum-NemesIIS-Hunt_{0}_{1}.csv" -f $env:COMPUTERNAME, (Get-Date -Format 'yyyyMMdd-HHmmss'))
-$Findings | Select-Object Severity, Check, @{ n = 'Detail'; e = { Get-SafeCsvText $_.Detail } }, Host, Tool, EvidenceType, Confidence, RuleId | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8
+Get-ReportRows $Findings $true | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8
+if ($Json) {
+    $jsonPath = [IO.Path]::ChangeExtension($csv, '.json')
+    Get-ReportRows $Findings $false | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $jsonPath -Encoding UTF8
+    Write-Host "JSON report: $jsonPath" -ForegroundColor Cyan
+}
 $cnt = Get-FindingCounts $Findings
 $high = $cnt.High; $med = $cnt.Medium
 Write-Host ("Indicators - High: {0}   Medium: {1}   Exposure (patch/config): {2}   Report: {3}" -f $high, $med, $cnt.Exposure, $csv) -ForegroundColor Cyan

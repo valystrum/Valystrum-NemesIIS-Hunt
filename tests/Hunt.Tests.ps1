@@ -346,8 +346,8 @@ Describe 'IIS log pass (Invoke-IisLogScan)' {
         ) | Set-Content -LiteralPath (Join-Path $LogDir 'u_ex261209.log')
 
         $script:Results = New-Object System.Collections.Generic.List[object]
-        function Add-Finding { param([string]$Check, [string]$Severity, [string]$Detail, [string]$EvidenceType, [string]$Confidence, [string]$RuleId)
-            $script:Results.Add([pscustomobject]@{ Check = $Check; Severity = $Severity; Detail = $Detail; EvidenceType = $EvidenceType; Confidence = $Confidence; RuleId = $RuleId }) }
+        function Add-Finding { param([string]$Check, [string]$Severity, [string]$Detail, [string]$EvidenceType, [string]$Confidence, [string]$RuleId, [hashtable]$Extra)
+            $script:Results.Add([pscustomobject]@{ Check = $Check; Severity = $Severity; Detail = $Detail; EvidenceType = $EvidenceType; Confidence = $Confidence; RuleId = $RuleId; Extra = $Extra }) }
         $staged = @([pscustomobject]@{ Name = 'dump.zip' })
         $logFiles = @(Get-ChildItem -LiteralPath $LogDir -File)
         Invoke-IisLogScan -Files $logFiles -Since ([datetime]'2026-01-01') -Staged $staged | Out-Null
@@ -384,8 +384,8 @@ Describe 'Behavioural rules fire through the log pass' {
             '2026-12-09 10:00:01 203.0.113.9 GET /WinSxS/x/default.aspx %23If%20P=0 200 10'
         ) | Set-Content -LiteralPath (Join-Path $LogDir2 'u_ex261209b.log')
         $script:Results2 = New-Object System.Collections.Generic.List[object]
-        function Add-Finding { param([string]$Check, [string]$Severity, [string]$Detail, [string]$EvidenceType, [string]$Confidence, [string]$RuleId)
-            $script:Results2.Add([pscustomobject]@{ Check = $Check; Severity = $Severity; Detail = $Detail; EvidenceType = $EvidenceType; Confidence = $Confidence; RuleId = $RuleId }) }
+        function Add-Finding { param([string]$Check, [string]$Severity, [string]$Detail, [string]$EvidenceType, [string]$Confidence, [string]$RuleId, [hashtable]$Extra)
+            $script:Results2.Add([pscustomobject]@{ Check = $Check; Severity = $Severity; Detail = $Detail; EvidenceType = $EvidenceType; Confidence = $Confidence; RuleId = $RuleId; Extra = $Extra }) }
         Invoke-IisLogScan -Files @(Get-ChildItem -LiteralPath $LogDir2 -File) -Since ([datetime]'2026-01-01') -Staged @() | Out-Null
     }
     AfterAll { Remove-Item -LiteralPath $LogDir2 -Recurse -Force -ErrorAction SilentlyContinue }
@@ -394,6 +394,12 @@ Describe 'Behavioural rules fire through the log pass' {
         $r = @($Results2 | Where-Object { $_.RuleId -eq 'NEM-HTTP-001' })
         $r.Count | Should -BeGreaterThan 0
         $r[0].EvidenceType | Should -Be 'ExploitationAttempt'
+    }
+
+    It 'attaches source fields to the rule finding for the report' {
+        $r = @($Results2 | Where-Object { $_.RuleId -eq 'NEM-HTTP-001' })
+        $r[0].Extra.SourceIP          | Should -Be '203.0.113.9'
+        $r[0].Extra.MatchedIndicators | Should -Not -BeNullOrEmpty
     }
 }
 
@@ -693,8 +699,8 @@ Describe 'Behavioural rules (B3 / NEM-HTTP-*)' {
 Describe 'Event correlation (Phase C / NEM-CORR-001)' {
     BeforeAll {
         $script:CorrOut = New-Object System.Collections.Generic.List[object]
-        function Add-Finding { param([string]$Check, [string]$Severity, [string]$Detail, [string]$EvidenceType, [string]$Confidence, [string]$RuleId)
-            $script:CorrOut.Add([pscustomobject]@{ Check = $Check; Severity = $Severity; Detail = $Detail; EvidenceType = $EvidenceType; Confidence = $Confidence; RuleId = $RuleId }) }
+        function Add-Finding { param([string]$Check, [string]$Severity, [string]$Detail, [string]$EvidenceType, [string]$Confidence, [string]$RuleId, [hashtable]$Extra)
+            $script:CorrOut.Add([pscustomobject]@{ Check = $Check; Severity = $Severity; Detail = $Detail; EvidenceType = $EvidenceType; Confidence = $Confidence; RuleId = $RuleId; Extra = $Extra }) }
         function Susp($Ip, $Min, [string[]]$Patterns, [string[]]$Rules, $Sev = 'Medium', $Status = '200', $Line = 1, $Site = '') {
             [pscustomobject]@{ TimestampUtc = [datetime]::new(2026, 12, 9, 10, $Min, 0, [DateTimeKind]::Utc); ClientIp = $Ip; SiteId = $Site; UriStem = '/x'; HttpStatus = $Status; SourceFile = 'C:\logs\u_ex.log'; LineNumber = $Line; Patterns = $Patterns; RuleIds = $Rules; Severity = $Sev }
         }
@@ -759,5 +765,43 @@ Describe 'Event correlation (Phase C / NEM-CORR-001)' {
     It 'handles an empty set without error' {
         { Invoke-RequestCorrelation -Records @() -WindowMinutes 15 } | Should -Not -Throw
         (CorrFindings).Count | Should -Be 0
+    }
+}
+
+
+Describe 'Report redaction and structure (Phase D)' {
+    It 'Get-ShortHash is a stable 8-hex fingerprint' {
+        Get-ShortHash 'abc' | Should -Be 'ba7816bf'
+        Get-ShortHash 'abc' | Should -Be (Get-ShortHash 'abc')
+    }
+    It 'redacts <Case>' -ForEach @(
+        @{ Case = 'an explicit machineKey'; In = 'machineKey validationKey="0123456789ABCDEF0123"'; Gone = '0123456789ABCDEF0123' }
+        @{ Case = 'a query password';       In = 'GET /logon.aspx?pwd=SuperSecret1&x=2';            Gone = 'SuperSecret1' }
+        @{ Case = 'a viewstate blob';        In = 'POST /x __VIEWSTATE=abcdEFGH1234zzzz';            Gone = 'abcdEFGH1234zzzz' }
+        @{ Case = 'an auth token';           In = 'Authorization: Bearer abcdef123456';             Gone = 'abcdef123456' }
+    ) {
+        $out = Protect-Evidence $In
+        $out | Should -Not -Match ([regex]::Escape($Gone))
+        $out | Should -Match 'REDACTED'
+    }
+    It 'leaves ordinary detail text alone' {
+        Protect-Evidence '45.86.68.64: 3 request(s), 2 with HTTP 200, 900,000 bytes in responses' | Should -Match '900,000 bytes'
+        Protect-Evidence 'GET /store/item.aspx?id=42&page=2' | Should -Be 'GET /store/item.aspx?id=42&page=2'
+    }
+    It 'maps evidence types to a recommended action' {
+        Get-RecommendedAction 'Exposure'                  | Should -Match 'fix'
+        Get-RecommendedAction 'PotentialDataExfiltration' | Should -Match 'rotate'
+        Get-RecommendedAction 'Persistence'               | Should -Match 'persistence'
+    }
+    It 'Get-ReportRows redacts, structures and (for CSV) guards formulas' {
+        $row = [pscustomobject]@{ Severity = 'Medium'; Check = 'x'; Detail = '=cmd pwd=TopSecretValue'; Host = 'h'; Tool = 't'; EvidenceType = 'ExploitationAttempt'; Confidence = 'Moderate'; RuleId = 'NEM-HTTP-001'; MatchedIndicators = 'vb-conditional-compile' }
+        $csv = Get-ReportRows @($row) $true
+        $csv.Detail | Should -Not -Match 'TopSecretValue'
+        $csv.Detail | Should -Match "^'"
+        (Get-ReportRows @($row) $false).Detail | Should -Not -Match "^'"
+        $names = $csv.PSObject.Properties.Name
+        foreach ($col in 'Severity', 'Check', 'Detail', 'Host', 'Tool', 'EvidenceType', 'Confidence', 'RuleId', 'TimestampUTC', 'SourceFile', 'SourceLineNumber', 'SourceIP', 'HttpMethod', 'HttpStatus', 'MatchedIndicators', 'CorrelationId', 'RecommendedAction') {
+            $names | Should -Contain $col
+        }
     }
 }
