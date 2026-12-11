@@ -369,3 +369,168 @@ Describe 'Step 9 IIS log analysis' {
         ($Results.Detail -join ' ') | Should -Not -Match '192\.0\.2\.10'
     }
 }
+
+Describe 'IIS/HTTPERR log parser (B1)' {
+    BeforeAll {
+        function New-Log([string[]]$Lines, [string]$Name) {
+            if (-not $Name) { $Name = [guid]::NewGuid().ToString('N') + '.log' }
+            $p = Join-Path $TestDrive $Name
+            [System.IO.File]::WriteAllLines($p, [string[]]$Lines)
+            $p
+        }
+        $script:StdHeader = '#Fields: date time s-sitename s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs-host sc-status sc-substatus sc-win32-status sc-bytes time-taken'
+    }
+
+    It 'normalizes a standard W3C request line' {
+        $p = New-Log @(
+            '#Software: Microsoft Internet Information Services 10.0',
+            $StdHeader,
+            '2026-12-09 10:00:01 W3SVC1 10.0.0.5 GET /app/default.aspx a=1 443 - 38.107.226.234 curl/8.0 site.example 200 0 0 5120 12'
+        )
+        $r = @(ConvertFrom-W3CLogFile $p)
+        $r.Count         | Should -Be 1
+        $r[0].ClientIp   | Should -Be '38.107.226.234'
+        $r[0].HttpMethod | Should -Be 'GET'
+        $r[0].UriStem    | Should -Be '/app/default.aspx'
+        $r[0].UriQuery   | Should -Be 'a=1'
+        $r[0].UserAgent  | Should -Be 'curl/8.0'
+        $r[0].HostHeader | Should -Be 'site.example'
+        $r[0].HttpStatus | Should -Be '200'
+        $r[0].BytesSent  | Should -Be '5120'
+        $r[0].DurationMs | Should -Be '12'
+        $r[0].SiteId     | Should -Be 'W3SVC1'
+        $r[0].ServerIp   | Should -Be '10.0.0.5'
+        $r[0].SourceFile | Should -Be $p
+        $r[0].LineNumber | Should -Be 3
+    }
+
+    It 'reads the W3C timestamp as UTC' {
+        $p = New-Log @('#Fields: date time c-ip', '2026-12-09 10:00:01 1.1.1.1')
+        $t = (@(ConvertFrom-W3CLogFile $p))[0].TimestampUtc
+        $t.Kind   | Should -Be 'Utc'
+        $t.Year   | Should -Be 2026
+        $t.Month  | Should -Be 12
+        $t.Day    | Should -Be 9
+        $t.Hour   | Should -Be 10
+        $t.Second | Should -Be 1
+    }
+
+    It 'maps columns by name regardless of field order' {
+        $p = New-Log @('#Fields: sc-status c-ip cs-uri-stem cs-method date time', '200 38.107.226.234 /a.aspx GET 2026-12-09 10:00:01')
+        $r = (@(ConvertFrom-W3CLogFile $p))[0]
+        $r.ClientIp   | Should -Be '38.107.226.234'
+        $r.HttpMethod | Should -Be 'GET'
+        $r.UriStem    | Should -Be '/a.aspx'
+        $r.HttpStatus | Should -Be '200'
+        $r.BytesSent  | Should -Be ''
+    }
+
+    It 'rebuilds the column map on a repeated #Fields: line' {
+        $p = New-Log @(
+            '#Fields: date time c-ip cs-uri-stem',
+            '2026-12-09 10:00:01 1.1.1.1 /first',
+            '#Fields: date time cs-uri-stem c-ip',
+            '2026-12-09 10:00:02 /second 2.2.2.2'
+        )
+        $r = @(ConvertFrom-W3CLogFile $p)
+        $r.Count       | Should -Be 2
+        $r[0].ClientIp | Should -Be '1.1.1.1'
+        $r[0].UriStem  | Should -Be '/first'
+        $r[1].ClientIp | Should -Be '2.2.2.2'
+        $r[1].UriStem  | Should -Be '/second'
+    }
+
+    It "treats '-' and absent columns as empty" {
+        $p = New-Log @('#Fields: date time c-ip cs-method cs-uri-stem cs-uri-query sc-status', '2026-12-09 10:00:01 1.1.1.1 GET /a.aspx - 200')
+        $r = (@(ConvertFrom-W3CLogFile $p))[0]
+        $r.UriQuery  | Should -Be ''
+        $r.BytesSent | Should -Be ''
+    }
+
+    It 'does not crash on a short/corrupt line' {
+        $p = New-Log @('#Fields: date time c-ip cs-method cs-uri-stem sc-status sc-bytes', '2026-12-09 10:00:01 1.1.1.1 GET')
+        { ConvertFrom-W3CLogFile $p } | Should -Not -Throw
+        $r = (@(ConvertFrom-W3CLogFile $p))[0]
+        $r.HttpMethod | Should -Be 'GET'
+        $r.UriStem    | Should -Be ''
+        $r.HttpStatus | Should -Be ''
+    }
+
+    It 'preserves non-ASCII characters in the URI' {
+        $u = '/caf' + [char]0x00E9 + '.aspx'
+        $p = New-Log @('#Fields: date time c-ip cs-uri-stem sc-status', ('2026-12-09 10:00:01 1.1.1.1 ' + $u + ' 200'))
+        (@(ConvertFrom-W3CLogFile $p))[0].UriStem | Should -Be $u
+    }
+
+    It 'parses lines terminated with a bare LF' {
+        $p = Join-Path $TestDrive ([guid]::NewGuid().ToString('N') + '.log')
+        [System.IO.File]::WriteAllText($p, "#Fields: date time c-ip`n2026-12-09 10:00:01 1.1.1.1`n2026-12-09 10:00:02 2.2.2.2`n")
+        (@(ConvertFrom-W3CLogFile $p)).Count | Should -Be 2
+    }
+
+    It 'applies the time window to the parsed timestamp' {
+        $p = New-Log @(
+            '#Fields: date time c-ip',
+            '2026-12-09 10:00:01 1.1.1.1',
+            '2026-12-09 10:00:05 2.2.2.2'
+        )
+        $since = [datetime]::new(2026, 12, 9, 10, 0, 3, [DateTimeKind]::Utc)
+        $r = @(ConvertFrom-W3CLogFile $p $since)
+        $r.Count       | Should -Be 1
+        $r[0].ClientIp | Should -Be '2.2.2.2'
+    }
+
+    It 'caps output at MaxRecords' {
+        $lines = @('#Fields: date time c-ip')
+        1..5 | ForEach-Object { $lines += "2026-12-09 10:00:0$_ 1.1.1.$_" }
+        $r = @(ConvertFrom-W3CLogFile (New-Log $lines) ([datetime]::MinValue) 2)
+        $r.Count | Should -Be 2
+    }
+
+    It 'returns nothing for an unreadable path without throwing' {
+        $missing = Join-Path $TestDrive 'does-not-exist.log'
+        { ConvertFrom-W3CLogFile $missing } | Should -Not -Throw
+        @(ConvertFrom-W3CLogFile $missing).Count | Should -Be 0
+    }
+
+    It 'records each file separately' {
+        $a = New-Log @('#Fields: date time c-ip', '2026-12-09 10:00:01 1.1.1.1')
+        $b = New-Log @('#Fields: date time c-ip', '2026-12-09 10:00:02 2.2.2.2')
+        $ra = (@(ConvertFrom-W3CLogFile $a))[0]
+        $rb = (@(ConvertFrom-W3CLogFile $b))[0]
+        $ra.SourceFile | Should -Be $a
+        $rb.SourceFile | Should -Be $b
+        $ra.SourceFile | Should -Not -Be $rb.SourceFile
+    }
+
+    It 'parses an HTTPERR line without mapping it onto W3C fields' {
+        $p = New-Log @(
+            '#Fields: date time c-ip c-port s-ip s-port cs-version cs-method cs-uri sc-status s-siteid s-reason s-queuename',
+            '2026-12-09 10:00:02 45.86.68.64 1234 10.0.0.5 443 HTTP/1.1 POST /app/vuln.aspx?x=1 503 1 Connection_Abandoned_By_ReqQueue DefaultAppPool'
+        )
+        $r = (@(ConvertFrom-HttpErrLogFile $p))[0]
+        $r.ClientIp   | Should -Be '45.86.68.64'
+        $r.HttpMethod | Should -Be 'POST'
+        $r.Uri        | Should -Be '/app/vuln.aspx?x=1'
+        $r.HttpStatus | Should -Be '503'
+        $r.Reason     | Should -Be 'Connection_Abandoned_By_ReqQueue'
+        $r.Queue      | Should -Be 'DefaultAppPool'
+        $r.PSObject.Properties.Name | Should -Not -Contain 'UriStem'
+        $r.PSObject.Properties.Name | Should -Not -Contain 'UriQuery'
+    }
+
+    It 'Get-W3CValue: missing key, out-of-range and dash all become empty' {
+        $f = @{ 'c-ip' = 0; 'cs-method' = 5 }
+        $v = @('1.1.1.1', '-', 'x')
+        Get-W3CValue $f $v 'c-ip'        | Should -Be '1.1.1.1'
+        Get-W3CValue $f $v 'cs-method'   | Should -Be ''
+        Get-W3CValue $f $v 'sc-bytes'    | Should -Be ''
+        Get-W3CValue @{ 'x' = 1 } $v 'x' | Should -Be ''
+    }
+
+    It 'ConvertTo-W3CTimestamp returns nothing on empty or bad input' {
+        ConvertTo-W3CTimestamp '' '10:00:01'       | Should -BeNullOrEmpty
+        ConvertTo-W3CTimestamp '2026-12-09' ''     | Should -BeNullOrEmpty
+        ConvertTo-W3CTimestamp 'not-a-date' 'nope' | Should -BeNullOrEmpty
+    }
+}

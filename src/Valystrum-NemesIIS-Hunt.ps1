@@ -296,6 +296,102 @@ $SelfRx = 'NemesIIS-Hunt|Hunt-NemesIIS'   # this script's own file name; never r
 # Paths where legitimate services/tasks rarely live
 $SuspPath = '\\Windows\\Temp\\|\\AppData\\Local\\Temp\\|\\ProgramData\\[^\\]+\.exe|\\ProgramData\\(netsvc|\.k-)|EdgeComponentStaging|\\Users\\Public\\|\\inetpub\\|winsvc\.exe|nm-helper|\\gp\.exe|\\svc\.exe|iis2\.exe|AGHelper|powershell(\.exe)?["]?\s+.*-(enc|e |encodedcommand|w hidden|windowstyle hidden)|certutil|mshta|-EncodedCommand'
 
+# ----------------------------------------------------------------- IIS / HTTPERR log parsing (structured, streaming)
+# One normalized record per request line. Each file is read once with a StreamReader (bounded memory, any line ending).
+# #Fields: maps columns by name, so field order and optional columns do not matter; a repeated #Fields: rebuilds the map.
+# Missing columns and "-" placeholders become ''. $Since is applied to the parsed UTC timestamp when present.
+# Does NOT assume response bodies or arbitrary response headers are logged.
+function Get-W3CValue($Fields, $Tokens, [string]$Name) {
+    if ($Fields.ContainsKey($Name)) {
+        $i = $Fields[$Name]
+        if ($i -lt $Tokens.Count) { $x = $Tokens[$i]; if ($x -eq '-') { return '' } else { return $x } }
+    }
+    ''
+}
+function ConvertTo-W3CTimestamp([string]$Date, [string]$Time) {
+    if (-not $Date -or -not $Time) { return $null }
+    $ts = [datetime]::MinValue
+    $styles = [System.Globalization.DateTimeStyles]::AssumeUniversal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal
+    if ([datetime]::TryParse(($Date + 'T' + $Time + 'Z'), [cultureinfo]::InvariantCulture, $styles, [ref]$ts)) { return $ts }
+    $null
+}
+# Shared streaming core: yields whatever $Project returns for each data line. $MaxRecords bounds the work on huge files.
+function Invoke-W3CStream {
+    param([string]$Path, [datetime]$Since, [scriptblock]$Project, [int]$MaxRecords = 1000000)
+    $reader = $null
+    try {
+        $reader = [System.IO.StreamReader]::new($Path)
+        $fields = $null; $ln = 0; $emitted = 0
+        while ($null -ne ($line = $reader.ReadLine())) {
+            $ln++
+            if ($emitted -ge $MaxRecords) { break }
+            if ($line.Length -eq 0) { continue }
+            if ($line[0] -eq '#') {
+                if ($line.Length -ge 8 -and $line.Substring(0, 8) -eq '#Fields:') {
+                    $names = $line.Substring(8).Trim() -split '\s+'
+                    $fields = @{}; for ($i = 0; $i -lt $names.Count; $i++) { $fields[$names[$i]] = $i }
+                }
+                continue
+            }
+            if (-not $fields) { continue }   # data before any #Fields:, cannot map by name
+            $rec = & $Project $fields ($line -split '\s+') $ln $line
+            if ($null -ne $rec) {
+                if ($rec.TimestampUtc -and $Since -and $rec.TimestampUtc -lt $Since) { continue }
+                $rec; $emitted++
+            }
+        }
+    } catch { Write-Verbose "log parse failed on $Path : $($_.Exception.Message)" }
+    finally { if ($reader) { $reader.Dispose() } }
+}
+# IIS W3C access log -> normalized request records.
+function ConvertFrom-W3CLogFile {
+    param([string]$Path, [datetime]$Since = [datetime]::MinValue, [int]$MaxRecords = 1000000)
+    Invoke-W3CStream $Path $Since {
+        param($f, $v, $ln, $line)
+        [pscustomobject]@{
+            TimestampUtc  = ConvertTo-W3CTimestamp (Get-W3CValue $f $v 'date') (Get-W3CValue $f $v 'time')
+            SiteId        = Get-W3CValue $f $v 's-sitename'
+            ServerIp      = Get-W3CValue $f $v 's-ip'
+            ClientIp      = Get-W3CValue $f $v 'c-ip'
+            HttpMethod    = Get-W3CValue $f $v 'cs-method'
+            HostHeader    = Get-W3CValue $f $v 'cs-host'
+            UriStem       = Get-W3CValue $f $v 'cs-uri-stem'
+            UriQuery      = Get-W3CValue $f $v 'cs-uri-query'
+            UserAgent     = Get-W3CValue $f $v 'cs(User-Agent)'
+            HttpStatus    = Get-W3CValue $f $v 'sc-status'
+            HttpSubstatus = Get-W3CValue $f $v 'sc-substatus'
+            Win32Status   = Get-W3CValue $f $v 'sc-win32-status'
+            BytesSent     = Get-W3CValue $f $v 'sc-bytes'
+            DurationMs    = Get-W3CValue $f $v 'time-taken'
+            SourceFile    = $Path
+            LineNumber    = $ln
+            RawLine       = $line
+        }
+    } $MaxRecords
+}
+# HTTP.sys HTTPERR log -> records. Separate shape: one cs-uri (no stem/query split), plus s-reason / s-queuename.
+# These requests may be rejected by HTTP.sys before they ever reach IIS or ASP.NET; do not treat them as W3C hits.
+function ConvertFrom-HttpErrLogFile {
+    param([string]$Path, [datetime]$Since = [datetime]::MinValue, [int]$MaxRecords = 1000000)
+    Invoke-W3CStream $Path $Since {
+        param($f, $v, $ln, $line)
+        [pscustomobject]@{
+            TimestampUtc = ConvertTo-W3CTimestamp (Get-W3CValue $f $v 'date') (Get-W3CValue $f $v 'time')
+            ClientIp     = Get-W3CValue $f $v 'c-ip'
+            ServerIp     = Get-W3CValue $f $v 's-ip'
+            HttpMethod   = Get-W3CValue $f $v 'cs-method'
+            Uri          = Get-W3CValue $f $v 'cs-uri'
+            HttpVersion  = Get-W3CValue $f $v 'cs-version'
+            HttpStatus   = Get-W3CValue $f $v 'sc-status'
+            Reason       = Get-W3CValue $f $v 's-reason'
+            Queue        = Get-W3CValue $f $v 's-queuename'
+            SourceFile   = $Path
+            LineNumber   = $ln
+            RawLine      = $line
+        }
+    } $MaxRecords
+}
+
 # ----------------------------------------------------------------- helpers
 $Findings = New-Object System.Collections.Generic.List[object]
 function Add-Finding {
