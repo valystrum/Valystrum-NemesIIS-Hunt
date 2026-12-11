@@ -71,6 +71,36 @@ Describe 'Exit code (-ExitCode)' {
     }
 }
 
+Describe 'Private IOC file' {
+    BeforeAll {
+        function New-PrivateFile([string]$Json) { $p = Join-Path $TestDrive ([guid]::NewGuid().ToString('N') + '.json'); Set-Content -LiteralPath $p -Value $Json -Encoding ASCII; $p }
+        $script:Good = 'AB' * 32
+    }
+    It 'returns lower-case hashes from a valid file' {
+        $p = New-PrivateFile ("{`"sha256`": [`"$Good`", `"$('0' * 64)`"]}")
+        @(Read-PrivateIocFile $p) | Should -Be @($Good.ToLowerInvariant(), ('0' * 64))
+    }
+    It 'stops on <Name>' -ForEach @(
+        @{ Name = 'a short hash'; Json = '{"sha256": ["abc"]}' }
+        @{ Name = 'a non-string entry'; Json = '{"sha256": [123]}' }
+        @{ Name = 'a missing sha256 key'; Json = '{"ip": []}' }
+        @{ Name = 'invalid JSON'; Json = '{not json' }
+    ) {
+        { Read-PrivateIocFile (New-PrivateFile $Json) } | Should -Throw
+    }
+    It 'rejects <Path> and a missing file' -ForEach @(
+        @{ Path = '\\server\share\iocs.json' }
+        @{ Path = 'https://example.invalid/iocs.json' }
+    ) {
+        { Read-PrivateIocFile $Path } | Should -Throw '*local path*'
+        { Read-PrivateIocFile (Join-Path $TestDrive 'missing.json') } | Should -Throw '*not found*'
+    }
+    It 'rejects a file larger than 1 MB' {
+        $p = New-PrivateFile ('{"sha256": []}' + (' ' * 1100000))
+        { Read-PrivateIocFile $p } | Should -Throw '*1 MB*'
+    }
+}
+
 Describe 'CSV formula guard' {
     It 'prefixes <Text>' -ForEach @(
         @{ Text = '=1+1' }, @{ Text = '+cmd' }, @{ Text = '-2' }, @{ Text = '@SUM(A1)' }, @{ Text = "`t=1" }, @{ Text = '  =1' }

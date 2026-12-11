@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- `-PrivateIocFile`: your own SHA-256 indicators from a local JSON file (`{"sha256": [...]}`), checked on the same files as the built-in hashes. Local path only, 1 MB limit, every entry validated; a bad file stops the run. Idea from PR #4.
+
 ## [1.2.0] - 2026-12-11
 
 ### Added

@@ -79,6 +79,8 @@ Options:
 |---|---|---|
 | `-Since` | `2026-12-08` | Start of the hunt window |
 | `-OutDir` | current folder | Where the CSV report is written |
+| `-ExitCode` | off | Set the exit code for RMM tools (see below) |
+| `-PrivateIocFile` | none | Local JSON file with your own SHA-256 indicators, `{"sha256": ["<64 hex>", ...]}` |
 
 To run it on several servers:
 
@@ -100,6 +102,10 @@ Findings are printed in colour and saved to
 | **Info** | Context (versions, folders scanned, keys present) | None |
 
 Patch and configuration findings (a missing update, an old `System.Web.dll` in a running `w3wp.exe`, a compatibility override) are shown as High or Medium in the CSV but counted as **Exposure** in the summary: they mean the server is vulnerable, not that it was attacked. The "compromised" message needs a real indicator. The summary also lists coverage gaps (not elevated, no 4688 events, no Sysmon log, no IIS logs read).
+
+### Private indicators
+
+`-PrivateIocFile C:\IR\private.json` adds your own SHA-256 hashes to the built-in ones. The file must be local (no share, no URL), at most 1 MB, and every entry must be 64 hex characters. A bad file stops the run, so a typo cannot give a false all-clear. The hashes are checked on the same files as the built-in ones (service binaries, dropped files, temp and shared folders, generated ASP.NET files), not on the whole disk. Keep the file out of this repository.
 
 ### Exit codes for RMM tools
 

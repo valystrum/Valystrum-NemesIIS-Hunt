@@ -20,6 +20,10 @@
 .PARAMETER OutDir
     Folder for the CSV report. Default: current folder.
 
+.PARAMETER PrivateIocFile
+    Local JSON file with your own SHA-256 indicators: {"sha256": ["<64 hex>", ...]}. They are checked on the same files as the built-in hashes.
+    A bad file stops the run, so a typo cannot give false assurance. Keep the file out of this repository.
+
 .PARAMETER ExitCode
     Set the process exit code for RMM tools (run it with powershell.exe -File): 0 clean, 1 Medium indicators, 2 High indicators,
     3 no indicators but something could not be read, 4 no indicators but exposed (unpatched or a setting that can disable the fix).
@@ -47,7 +51,8 @@
 param(
     [datetime]$Since = [datetime]'2026-12-08',
     [string]$OutDir = (Get-Location).Path,
-    [switch]$ExitCode
+    [switch]$ExitCode,
+    [string]$PrivateIocFile
 )
 
 $ErrorActionPreference = 'Continue'
@@ -231,6 +236,18 @@ function Get-SafeCsvText([string]$Text) { if ($Text -match '^\s*[=+\-@]') { "'" 
 function Get-HuntExitCode($Counts, [bool]$HasGaps) {
     if ($Counts.High) { 2 } elseif ($Counts.Medium) { 1 } elseif ($Counts.Exposure) { 4 } elseif ($HasGaps) { 3 } else { 0 }
 }
+# Private SHA-256 indicators from a local JSON file (idea from PR #4). Fails loudly: silently ignoring a bad file would give false assurance.
+function Read-PrivateIocFile([string]$Path) {
+    if ($Path -match '^(\\\\|[A-Za-z][A-Za-z0-9+.-]+://)') { throw 'PrivateIocFile must be a local path, not a network share or a URL.' }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "PrivateIocFile not found: $Path" }
+    if ((Get-Item -LiteralPath $Path).Length -gt 1MB) { throw 'PrivateIocFile is larger than 1 MB.' }
+    $json = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    if (-not $json.PSObject.Properties['sha256']) { throw 'PrivateIocFile must be a JSON object with a "sha256" array.' }
+    foreach ($h in @($json.sha256)) {
+        if ($h -isnot [string] -or $h -notmatch '^[0-9a-fA-F]{64}$') { throw 'PrivateIocFile has a sha256 entry that is not 64 hex characters.' }
+        $h.ToLowerInvariant()
+    }
+}
 function Get-FileBuild([System.Diagnostics.FileVersionInfo]$Info) {
     [version]::new($Info.FileMajorPart, $Info.FileMinorPart, $Info.FileBuildPart, $Info.FilePrivatePart)
 }
@@ -312,6 +329,11 @@ function Test-FileIoc([string]$Path, [string]$Context) {
 
 Write-Host "Valystrum NemesIIS Hunt v1.2.0 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
 Write-Host "NemesIIS (CVE-2026-142748) hunt on $env:COMPUTERNAME - window $($Since.ToString('yyyy-MM-dd')) to now" -ForegroundColor Cyan
+if ($PrivateIocFile) {
+    $privateHashes = @(Read-PrivateIocFile $PrivateIocFile)
+    foreach ($h in $privateHashes) { $IocHashes[$h] = 'private indicator' }
+    Add-Finding 'Private indicators' 'Info' "$($privateHashes.Count) private SHA-256 indicator(s) loaded from $(Split-Path -Leaf $PrivateIocFile)"
+}
 
 # ================================================================= 1. Patch status
 Write-Section '1. Patch status'
