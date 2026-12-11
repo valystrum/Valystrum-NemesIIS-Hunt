@@ -689,3 +689,75 @@ Describe 'Behavioural rules (B3 / NEM-HTTP-*)' {
         Test-RxTimed (('a' * 35) + '!') '^(a+)+$' | Should -BeFalse
     }
 }
+
+Describe 'Event correlation (Phase C / NEM-CORR-001)' {
+    BeforeAll {
+        $script:CorrOut = New-Object System.Collections.Generic.List[object]
+        function Add-Finding { param([string]$Check, [string]$Severity, [string]$Detail, [string]$EvidenceType, [string]$Confidence, [string]$RuleId)
+            $script:CorrOut.Add([pscustomobject]@{ Check = $Check; Severity = $Severity; Detail = $Detail; EvidenceType = $EvidenceType; Confidence = $Confidence; RuleId = $RuleId }) }
+        function Susp($Ip, $Min, [string[]]$Patterns, [string[]]$Rules, $Sev = 'Medium', $Status = '200', $Line = 1, $Site = '') {
+            [pscustomobject]@{ TimestampUtc = [datetime]::new(2026, 12, 9, 10, $Min, 0, [DateTimeKind]::Utc); ClientIp = $Ip; SiteId = $Site; UriStem = '/x'; HttpStatus = $Status; SourceFile = 'C:\logs\u_ex.log'; LineNumber = $Line; Patterns = $Patterns; RuleIds = $Rules; Severity = $Sev }
+        }
+        function CorrFindings { @($CorrOut | Where-Object { $_.RuleId -eq 'NEM-CORR-001' }) }
+    }
+    BeforeEach { $script:CorrOut.Clear() }
+
+    It 'correlates several requests from one IP in the window into one sequence' {
+        $recs = @(
+            (Susp '203.0.113.9' 0  @('NEM-HTTP-001') @('NEM-HTTP-001') 'Medium' '200' 1),
+            (Susp '203.0.113.9' 5  @('NEM-HTTP-005') @('NEM-HTTP-005') 'Medium' '500' 2),
+            (Susp '203.0.113.9' 10 @('attacker-request') @() 'Medium' '200' 3)
+        )
+        Invoke-RequestCorrelation -Records $recs -WindowMinutes 15
+        $f = @(CorrFindings)
+        $f.Count       | Should -Be 1
+        $f[0].Detail   | Should -Match '3 suspicious request'
+        $f[0].Detail   | Should -Match 'NEM-HTTP-001'
+        $f[0].Detail   | Should -Match 'NEM-HTTP-005'
+        $f[0].Detail   | Should -Match '200=2'
+        $f[0].Detail   | Should -Match 'not proof of causation'
+        $f[0].Confidence | Should -Be 'High'
+    }
+    It 'does not merge unrelated events close in time but from different IPs' {
+        $recs = @(
+            (Susp '203.0.113.9'  0 @('NEM-HTTP-001') @('NEM-HTTP-001') 'Medium' '200' 1),
+            (Susp '198.51.100.7' 1 @('NEM-HTTP-002') @('NEM-HTTP-002') 'Medium' '200' 2)
+        )
+        Invoke-RequestCorrelation -Records $recs -WindowMinutes 15
+        (CorrFindings).Count | Should -Be 0
+    }
+    It 'splits requests from one IP that fall outside the window' {
+        $recs = @(
+            (Susp '203.0.113.9' 0  @('NEM-HTTP-001') @('NEM-HTTP-001') 'Medium' '200' 1),
+            (Susp '203.0.113.9' 40 @('NEM-HTTP-002') @('NEM-HTTP-002') 'Medium' '200' 2)
+        )
+        Invoke-RequestCorrelation -Records $recs -WindowMinutes 15
+        (CorrFindings).Count | Should -Be 0
+    }
+    It 'does not report a single isolated request' {
+        Invoke-RequestCorrelation -Records @((Susp '203.0.113.9' 0 @('NEM-HTTP-001') @('NEM-HTTP-001'))) -WindowMinutes 15
+        (CorrFindings).Count | Should -Be 0
+    }
+    It 'escalates to High when the cluster contains a High request' {
+        $recs = @(
+            (Susp '203.0.113.9' 0 @('NEM-HTTP-003') @('NEM-HTTP-003') 'High'   '200' 1),
+            (Susp '203.0.113.9' 2 @('attacker-request') @()           'Medium' '200' 2)
+        )
+        Invoke-RequestCorrelation -Records $recs -WindowMinutes 15
+        (CorrFindings)[0].Severity | Should -Be 'High'
+    }
+    It 'notes overlapping host process telemetry without asserting causation' {
+        $recs = @(
+            (Susp '203.0.113.9' 0 @('NEM-HTTP-001') @('NEM-HTTP-001') 'Medium' '200' 1),
+            (Susp '203.0.113.9' 3 @('NEM-HTTP-005') @('NEM-HTTP-005') 'Medium' '200' 2)
+        )
+        $sig = @([pscustomobject]@{ TimeUtc = [datetime]::new(2026, 12, 9, 10, 2, 0, [DateTimeKind]::Utc); Image = 'C:\Windows\System32\inetsrv\w3wp.exe'; Source = 'Sysmon' })
+        Invoke-RequestCorrelation -Records $recs -WindowMinutes 15 -ProcessSignals $sig
+        (CorrFindings)[0].Detail | Should -Match 'Host process activity in the same window'
+        (CorrFindings)[0].Detail | Should -Match 'w3wp\.exe'
+    }
+    It 'handles an empty set without error' {
+        { Invoke-RequestCorrelation -Records @() -WindowMinutes 15 } | Should -Not -Throw
+        (CorrFindings).Count | Should -Be 0
+    }
+}

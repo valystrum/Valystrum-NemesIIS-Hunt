@@ -52,11 +52,14 @@ param(
     [datetime]$Since = [datetime]'2026-12-08',
     [string]$OutDir = (Get-Location).Path,
     [switch]$ExitCode,
-    [string]$PrivateIocFile
+    [string]$PrivateIocFile,
+    [int]$CorrelationMinutes = 15
 )
 
 $ErrorActionPreference = 'Continue'
 $ScriptStart = Get-Date
+$script:SuspiciousRequests = New-Object System.Collections.Generic.List[object]
+$script:HostProcessSignals = New-Object System.Collections.Generic.List[object]
 
 # ----------------------------------------------------------------- prerequisites
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -573,7 +576,7 @@ $script:ExploitRx = "$QuoteRx|winsxs.*default\.aspx|/(w[0-9a-f]{8}|_vti_[0-9a-f]
 
 # One pass over every log file: each file is read once, then every record feeds the raw-line patterns, the attacker-IP
 # summary, the staged-file read-back check and the behavioural NEM-HTTP rules. Emits findings through Add-Finding and
-# returns the suspicious records (for correlation). $Staged is the web-root file list collected by the caller.
+# collects one enriched record per suspicious request (for correlation). $Staged is the web-root file list from the caller.
 function Invoke-IisLogScan {
     param([object[]]$Files, [datetime]$Since, [object[]]$Staged, [int]$MaxRuleFindings = 200)
     $stagedRx = $null
@@ -586,6 +589,9 @@ function Invoke-IisLogScan {
         foreach ($rec in $records) {
             $raw = [string]$rec.RawLine
             $ts = if ($rec.TimestampUtc) { $rec.TimestampUtc.ToString('yyyy-MM-dd HH:mm:ss') } else { '' }
+            $hitPat = New-Object System.Collections.Generic.List[string]
+            $hitRule = New-Object System.Collections.Generic.List[string]
+            $hitSev = New-Object System.Collections.Generic.List[string]
             # (a) raw-line patterns (section 6): count per pattern, keep the first five lines
             foreach ($name in $LogPatterns.Keys) {
                 if ($raw -match $LogPatterns[$name].Rx) {
@@ -601,26 +607,26 @@ function Invoke-IisLogScan {
             if ($isErr) {
                 $ip = [string]$rec.ClientIp; $stem = ([string]$rec.Uri -split '\?', 2)[0]
                 $query = if ([string]$rec.Uri -match '\?') { ([string]$rec.Uri -split '\?', 2)[1] } else { '' }
-                $status = [string]$rec.HttpStatus; $bytes = 0
+                $status = [string]$rec.HttpStatus; $bytes = 0; $site = ''
                 $ruleRec = [pscustomobject]@{ UriStem = $stem; UriQuery = $query; UserAgent = ''; HttpStatus = $status }
             } else {
                 $ip = [string]$rec.ClientIp; $stem = [string]$rec.UriStem; $status = [string]$rec.HttpStatus
                 $bytes = 0; [void][long]::TryParse([string]$rec.BytesSent, [ref]$bytes)
                 if ([string]$rec.BytesSent -eq '') { $noBytes = $true }
-                $ruleRec = $rec
+                $site = [string]$rec.SiteId; $ruleRec = $rec
             }
             # (b) staged-file read-back (section 9e)
             if ($stagedRx -and $stem -match $stagedRx -and $status -eq '200') {
                 Add-Finding 'Possible staged-file download' 'High' "$ip GET $stem (HTTP 200, $bytes bytes) $ts. A staged file was served over HTTP; confirm whether it held sensitive data." -EvidenceType PotentialDataExfiltration
-                $suspicious.Add($rec)
+                $hitPat.Add('staged-download'); $hitSev.Add('High')
             }
             # (c) attacker-IP / exploit-request summary (section 9)
             if (($ip -match "^$IpRegex$") -or ($raw -match $ExploitRx)) {
                 if (-not $stats.ContainsKey($ip)) { $stats[$ip] = [pscustomobject]@{ IP = $ip; Requests = 0; Bytes = 0; OK = 0; First = ''; Last = ''; Uris = @{} } }
-                $s = $stats[$ip]; $s.Requests++; $s.Bytes += $bytes; if ($status -eq '200') { $s.OK++ }
-                if (-not $s.First) { $s.First = $ts }; $s.Last = $ts
-                if ($s.Uris.Count -lt 5) { $s.Uris[$stem] = $true }
-                $suspicious.Add($rec)
+                $sx = $stats[$ip]; $sx.Requests++; $sx.Bytes += $bytes; if ($status -eq '200') { $sx.OK++ }
+                if (-not $sx.First) { $sx.First = $ts }; $sx.Last = $ts
+                if ($sx.Uris.Count -lt 5) { $sx.Uris[$stem] = $true }
+                $hitPat.Add('attacker-request'); $hitSev.Add('Medium')
             }
             # (d) behavioural rules (bounded)
             if ($ruleCount -lt $MaxRuleFindings) {
@@ -629,9 +635,19 @@ function Invoke-IisLogScan {
                     $snip = $stem; if ($query) { $snip += '?' + $query }
                     if ($snip.Length -gt 300) { $snip = $snip.Substring(0, 300) + '...' }
                     Add-Finding ("IIS rule {0}: {1}" -f $m.RuleId, $m.Title) $m.Severity ("{0} {1} HTTP {2} [{3}] {4}:{5} {6}" -f $ts, $ip, $status, ($m.MatchedIndicators -join ','), (Split-Path $rec.SourceFile -Leaf), $rec.LineNumber, $snip) -EvidenceType $m.EvidenceType -Confidence $m.Confidence -RuleId $m.RuleId
-                    $suspicious.Add($rec)
+                    $hitPat.Add($m.RuleId); $hitRule.Add($m.RuleId); $hitSev.Add($m.Severity)
                     if ($ruleCount -ge $MaxRuleFindings) { break }
                 }
+            }
+            # one enriched suspicious record per request, for correlation
+            if ($hitPat.Count -gt 0) {
+                $sev = 'High', 'Medium', 'Info' | Where-Object { $hitSev -contains $_ } | Select-Object -First 1
+                if (-not $sev) { $sev = 'Info' }
+                $suspicious.Add([pscustomobject]@{
+                        TimestampUtc = $rec.TimestampUtc; ClientIp = $ip; SiteId = $site; UriStem = $stem
+                        HttpStatus = $status; SourceFile = $rec.SourceFile; LineNumber = $rec.LineNumber
+                        Patterns = @($hitPat); RuleIds = @($hitRule); Severity = $sev
+                    })
             }
         }
     }
@@ -646,6 +662,57 @@ function Invoke-IisLogScan {
     if ($noBytes) { Add-Finding 'IIS logging' 'Info' 'sc-bytes is not logged on some sites, so response sizes are unknown. Enable "Bytes Sent (sc-bytes)" in IIS Logging fields.' }
     $script:SuspiciousRequests = $suspicious
     , $suspicious
+}
+
+# ----------------------------------------------------------------- correlation (NEM-CORR-001, deterministic)
+# Group suspicious requests by site + client IP, then split each group into clusters no more than $WindowMinutes apart.
+# A cluster of two or more requests is reported as one related sequence. Close timing is correlation, never proof of cause.
+function Publish-Correlation($Cluster, $ProcessSignals, $WindowMinutes) {
+    $c = [object[]]$Cluster   # not @($Cluster): the unary array operator throws on List[object] in Windows PowerShell 5.1
+    if ($c.Count -lt 2) { return }
+    $ft = @($c | ForEach-Object { $_.TimestampUtc } | Where-Object { $_ } | Sort-Object)
+    $first = if ($ft) { $ft[0].ToString('yyyy-MM-dd HH:mm:ss') + 'Z' } else { 'unknown' }
+    $last = if ($ft) { $ft[-1].ToString('yyyy-MM-dd HH:mm:ss') + 'Z' } else { 'unknown' }
+    $patterns = @($c | ForEach-Object { $_.Patterns } | Where-Object { $_ } | Sort-Object -Unique)
+    $rules = @($c | ForEach-Object { $_.RuleIds } | Where-Object { $_ } | Sort-Object -Unique)
+    $statusDist = (@($c | Group-Object HttpStatus | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Count)" })) -join ','
+    $refs = (@($c | ForEach-Object { "$(Split-Path $_.SourceFile -Leaf):$($_.LineNumber)" } | Select-Object -Unique -First 5)) -join ' '
+    $sev = 'High', 'Medium', 'Info' | Where-Object { @($c.Severity) -contains $_ } | Select-Object -First 1
+    if (-not $sev) { $sev = 'Medium' }
+    $conf = if ($rules.Count -ge 2) { 'High' } else { 'Moderate' }
+    $telem = ''
+    if ($ProcessSignals -and $ft) {
+        $lo = $ft[0].AddMinutes(-$WindowMinutes); $hi = $ft[-1].AddMinutes($WindowMinutes)
+        $near = @($ProcessSignals | Where-Object { $_.TimeUtc -and $_.TimeUtc -ge $lo -and $_.TimeUtc -le $hi })
+        if ($near.Count) { $telem = ' Host process activity in the same window: ' + ((@($near | ForEach-Object { $_.Image } | Sort-Object -Unique)) -join ', ') + ' (timing overlap only; not proof this request caused it).' }
+    }
+    $sitePart = if ($c[0].SiteId) { " (site $($c[0].SiteId))" } else { '' }
+    Add-Finding 'Related exploitation sequence' $sev ("NEM-CORR-001: {0}{1} made {2} suspicious request(s) {3} -> {4}. Patterns: {5}. HTTP status: {6}. Evidence: {7}.{8} Correlated by client IP within a {9}-minute window; timing is not proof of causation, and in-process execution can leave no child process." -f $c[0].ClientIp, $sitePart, $c.Count, $first, $last, ($patterns -join ','), $statusDist, $refs, $telem, $WindowMinutes) -EvidenceType ExploitationAttempt -Confidence $conf -RuleId 'NEM-CORR-001'
+}
+function Invoke-RequestCorrelation {
+    param([object[]]$Records, [int]$WindowMinutes = 15, [object[]]$ProcessSignals)
+    $recs = @($Records | Where-Object { $_ })
+    if ($recs.Count -eq 0) { return }
+    $win = [timespan]::FromMinutes($WindowMinutes)
+    $groups = @{}
+    foreach ($r in $recs) {
+        $key = "$($r.SiteId)|$($r.ClientIp)"
+        if (-not $groups.ContainsKey($key)) { $groups[$key] = New-Object System.Collections.Generic.List[object] }
+        $groups[$key].Add($r)
+    }
+    foreach ($key in $groups.Keys) {
+        $items = @($groups[$key] | Sort-Object @{ Expression = { if ($_.TimestampUtc) { $_.TimestampUtc } else { [datetime]::MinValue } } }, LineNumber)
+        $cluster = New-Object System.Collections.Generic.List[object]
+        $prev = $null
+        foreach ($it in $items) {
+            if ($cluster.Count -gt 0 -and $it.TimestampUtc -and $prev -and (($it.TimestampUtc - $prev) -gt $win)) {
+                Publish-Correlation $cluster $ProcessSignals $WindowMinutes
+                $cluster = New-Object System.Collections.Generic.List[object]
+            }
+            $cluster.Add($it); if ($it.TimestampUtc) { $prev = $it.TimestampUtc }
+        }
+        Publish-Correlation $cluster $ProcessSignals $WindowMinutes
+    }
 }
 
 # ----------------------------------------------------------------- helpers
@@ -985,6 +1052,7 @@ foreach ($e in Get-Evt -LogName 'Security' -Id 4688) {
     if ($parent -match '\\w3wp\.exe$' -or $cl -match $CmdRegex) {
         $sev = if ($cl -match $CmdRegex -or $img -match $ShellChild) { 'High' } else { 'Medium' }
         Add-Finding 'Process (4688)' $sev ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $parent, $img, $cl)
+        $HostProcessSignals.Add([pscustomobject]@{ TimeUtc = $e.TimeCreated.ToUniversalTime(); Image = $img; Source = '4688' })
     } elseif ($parent -match $CompilerShell -and $img -match '\\(cmd|powershell|pwsh)\.exe$') {
         Add-Finding 'Compiler started a shell (4688)' 'Medium' ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $parent, $img, $cl)
     }
@@ -999,6 +1067,7 @@ foreach ($e in Get-Evt -LogName 'Microsoft-Windows-Sysmon/Operational' -Id 1, 3,
             if ($d['ParentImage'] -match '\\w3wp\.exe$' -or $d['CommandLine'] -match $CmdRegex) {
                 $sev = if ($d['CommandLine'] -match $CmdRegex -or $d['Image'] -match $ShellChild) { 'High' } else { 'Medium' }
                 Add-Finding 'Sysmon process' $sev ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $d['ParentImage'], $d['Image'], $d['CommandLine'])
+                $HostProcessSignals.Add([pscustomobject]@{ TimeUtc = $e.TimeCreated.ToUniversalTime(); Image = [string]$d['Image']; Source = 'Sysmon' })
             } elseif ($d['ParentImage'] -match $CompilerShell -and $d['Image'] -match '\\(cmd|powershell|pwsh)\.exe$') {
                 Add-Finding 'Compiler started a shell (Sysmon)' 'Medium' ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $d['ParentImage'], $d['Image'], $d['CommandLine'])
             }
@@ -1219,6 +1288,9 @@ foreach ($fw in 'Framework64', 'Framework') {
         }
     }
 }
+
+# --- 9g. Correlate related suspicious requests into sequences (NEM-CORR-001). The individual findings above are kept.
+Invoke-RequestCorrelation -Records $SuspiciousRequests -WindowMinutes $CorrelationMinutes -ProcessSignals $HostProcessSignals
 
 Add-Finding 'Keys/exfil note' 'Info' 'Code running inside w3wp.exe can read web.config and keys without starting a process, so no 9b hits does not prove keys are safe. On any server with a High finding: patch and restart first, then rotate all machine keys (explicit + AutoGenKeys), connection strings and service passwords, and invalidate sessions.'
 
