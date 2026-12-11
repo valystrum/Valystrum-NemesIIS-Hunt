@@ -4,7 +4,7 @@ This page lists every source behind the indicators and checks in this repository
 one is used, and the rules for trusting it. Nothing here was taken from memory or from a
 single summary: each page or file was downloaded and compared with the script.
 
-**Last verified: 2026-12-11** (version 1.1.4; Bitdefender IoC CSV added; Rapid7 and Sophos checked earlier the same day). Indicators change quickly. Check the vendor
+**Last verified: 2026-12-11** (version 1.1.5; MSRC data for CVE-2026-145705 and CVE-2026-105519 compared; Bitdefender, Rapid7 and Sophos checked earlier the same day). Indicators change quickly. Check the vendor
 pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add them.
 
 ## Trust rules
@@ -75,6 +75,7 @@ pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add
 | Windows Server 2012 / 2012 R2 | Acronis and Field Effect treat them as affected. MSRC has no rows for them and lists no fix. | Reports them as unpatchable (High) |
 | Legacy path handling as a precondition | Arctic Wolf, Prophet and SRA disagree on whether it must be active. | Not used. Only the compatibility overrides TrustedSec lists are reported |
 | Win11 23H2 fix KB5137286 | MSRC listed it on 2026-12-09 and no longer lists a Win11 23H2 row on 2026-12-11 (20 rows, was 21). Reason not stated. | Kept in the script: an installed KB5137286 is still a valid fix. Not used to flag anything as missing |
+| IIS2Bleed (CVE-2026-145705) disclosure | MSRC revision 1 (2026-12-08): Exploited No, Publicly disclosed No, HTTP.sys information disclosure, 7.5. Truesec (2026-12-10): a public proof of concept on GitHub shows the `web.config` and `machineKey` leak (not the RCE step). The discoverers (Equixly, HWG Sababa) rate the full chain 9.8. No vendor reports exploitation. | Info line only: patch, and rotate keys if the server was exposed. No detections, no exposure check |
 | Exploitation status | Tenable (2026-12-09) says Microsoft lists it as not exploited. MSRC revision 2.1 says exploited. | Follows MSRC |
 
 ## Not used, or not read
@@ -82,6 +83,7 @@ pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add
 - **Could not be read by automated access:** Akamai and Qualys (both returned HTTP 403), Blackpoint Cyber and BleepingComputer (HTTP 403 on 2026-12-11), and SentinelOne (HTTP 429).
 - **Read on 2026-12-11, no new indicators:** Searchlight (advisory and write-up), watchTowr (report and FAQ), VulnCheck and Corelight. They list no public IPs or hashes beyond lab addresses and version numbers, so nothing was added from them.
 - **Read on 2026-12-11, nothing added:** [Previdian](https://blog.previdian.com/nemesiis-cve-2026-142748-what-we-know-so-far/) (ten honeypot source IPs and the user agents and headers of public PoCs: left out by the trust rules) and [nemesiis.org](https://nemesiis.org/) (an aggregator with no indicators; its fixed builds match MSRC, except Win11 26H2 where it lists .NET 4.8.1 build 4.8.10011.0, which is above the minimum the script uses).
+- **IIS2Bleed fixed builds:** MSRC lists 22 rows for CVE-2026-145705 (Win10 1809/21H2/22H2, Win11 24H2 to 26H2 and 26H1, Server 2019/2022/2025). Server 2016, Server 2012 / 2012 R2 and Win11 23H2 have no row. For every build the script knows, the CVE-2026-105519 fixed revision is above the IIS2Bleed one, so a host that passes the 105519 check also has the IIS2Bleed fix. A test keeps that true.
 - **Bitdefender:** the advisory was read in full. Its two hunting-query files were not read. Left out on purpose: the `38.33.137.0/24` range (the script matches single addresses), MD5 hashes, the in-memory `Travel.dll`, and the generic file names `updater.exe` and `client.exe` (new executables in `C:\Users\Public` are already reported as Medium).
 - **Not read:** GreyNoise (its live tracker is dynamic) and the Huntress Sigma and YARA gists. Where a vendor only cites them, the script does too.
 - **Left out of the Sophos CSV on purpose:** SHA-1 hashes (the script matches SHA-256 only), domains and URLs on shared services (pastebin, catbox, filebin, GitHub raw, workers.dev, lhr.life, pinggy, nip.io, sslip.io, webhook.site) or that may be compromised legitimate sites, `169.254.169.254` (a cloud metadata address), and the rows with no note (`149.104.111.71` and `59.96.60.100` are already listed from other vendors, `149.104.111.81` is not marked as telemetry). The output-file markers in the Sophos blog table were read in the original text on 2026-12-11; the script already covered all of them except `nem_<8 hex>.txt`.

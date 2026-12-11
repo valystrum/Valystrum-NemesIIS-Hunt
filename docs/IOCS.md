@@ -192,4 +192,5 @@ never show in the installed-update list, and an installed update only counts aft
 
 Windows Server 2012 and 2012 R2 have no row in Microsoft's table: no fix is listed. The related
 HTTP.sys bug CVE-2026-145705 ("IIS2Bleed") is fixed by the December Windows cumulative update,
-not by the .NET update.
+not by the .NET update. It leaks `web.config` (including an explicit `machineKey`) over HTTP/2 or HTTP/3, and patching does not
+invalidate keys that already leaked. No exploitation or indicators are published (see [SOURCES.md](SOURCES.md)), so the script has no IIS2Bleed detections.

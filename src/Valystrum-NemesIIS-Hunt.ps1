@@ -28,7 +28,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   1.1.4
+    Version:   1.1.5
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -253,7 +253,7 @@ function Test-FileIoc([string]$Path, [string]$Context) {
     } catch {}
 }
 
-Write-Host "Valystrum NemesIIS Hunt v1.1.4 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
+Write-Host "Valystrum NemesIIS Hunt v1.1.5 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
 Write-Host "NemesIIS (CVE-2026-142748) hunt on $env:COMPUTERNAME - window $($Since.ToString('yyyy-MM-dd')) to now" -ForegroundColor Cyan
 
 # ================================================================= 1. Patch status
@@ -269,7 +269,7 @@ if ($os.Caption -match 'Server 2012') {
 $ubr = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).UBR
 $needUbr = Get-FixedOsRevision ([int]$os.BuildNumber) ($os.ProductType -ne 1)
 if ($needUbr -and $null -ne $ubr) {
-    if ([int]$ubr -ge $needUbr) { Add-Finding 'Patch' 'Info' "Windows $($os.BuildNumber).$ubr is at or above the CVE-2026-105519 fix ($($os.BuildNumber).$needUbr)" }
+    if ([int]$ubr -ge $needUbr) { Add-Finding 'Patch' 'Info' "Windows $($os.BuildNumber).$ubr is at or above the CVE-2026-105519 fix ($($os.BuildNumber).$needUbr).$(if ([int]$os.BuildNumber -ne 14393) { ' That update also includes the CVE-2026-145705 (IIS2Bleed) fix.' })" }
     else { Add-Finding 'Patch' 'Medium' "Windows $($os.BuildNumber).$ubr is BELOW the CVE-2026-105519 fix ($($os.BuildNumber).$needUbr): install the December 10 out-of-band Windows update. This is a separate IIS bug, exploitable when an app uses Forms authentication with path-based access rules." }
 }
 # The file build is authoritative. Some fix KBs never show in the installed-update list (Field Effect).
@@ -301,7 +301,7 @@ $afterBoot = @($installedFix | Where-Object { $_.InstalledOn -and $_.InstalledOn
 if ($afterBoot) { Add-Finding 'Patch' 'High' "Fix $($afterBoot.HotFixID -join ', ') was installed after the last boot ($($os.LastBootUpTime)). The old System.Web.dll is still running: restart the server." }
 elseif ($pending) { Add-Finding 'Patch' 'Medium' 'A restart is pending. If it belongs to the .NET update, the old System.Web.dll is still running: restart the server.' }
 Add-Finding 'Patch' 'Info' "Last boot: $($os.LastBootUpTime). Compare it with the update install time."
-Add-Finding 'Patch' 'Info' 'Also install the December Windows cumulative update (fixes the related HTTP.sys bug CVE-2026-145705 "IIS2Bleed").'
+Add-Finding 'Patch' 'Info' 'Also install the December Windows cumulative update (fixes the related HTTP.sys bug CVE-2026-145705 "IIS2Bleed", which can leak web.config including an explicit machineKey). Patching does not invalidate keys that already leaked: rotate them if the server was reachable over HTTP/2 or HTTP/3 before the update.'
 
 # ================================================================= 2. Windows services
 Write-Section '2. Windows services'

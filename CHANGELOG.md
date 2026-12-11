@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.5] - 2026-12-11
+
+### Changed
+- IIS2Bleed (CVE-2026-145705): when the Windows revision passes the CVE-2026-105519 check, the report now says the same update includes the IIS2Bleed fix (every build MSRC lists for it; not Server 2016, which has no row). The Info line now says the bug leaks `web.config` including an explicit machine key, and that patching does not invalidate keys that already leaked.
+- A test keeps the CVE-2026-105519 revisions at or above MSRC's CVE-2026-145705 revisions.
+
 ## [1.1.4] - 2026-12-11
 
 ### Added

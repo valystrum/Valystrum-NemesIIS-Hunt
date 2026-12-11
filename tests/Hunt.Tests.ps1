@@ -103,6 +103,19 @@ Describe 'Patch build checks (MSRC fixed builds)' {
     ) {
         (Get-FixedOsRevision $Os $Server) | Should -Be $Fixed
     }
+    It 'keeps the CVE-2026-105519 revision at or above the CVE-2026-145705 (IIS2Bleed) fix on build <Os> (server: <Server>)' -ForEach @(
+        @{ Os = 17763; Server = $true;  Bleed = 9623 }
+        @{ Os = 19045; Server = $false; Bleed = 7940 }
+        @{ Os = 20348; Server = $true;  Bleed = 6016 }
+        @{ Os = 26100; Server = $true;  Bleed = 33917 }
+        @{ Os = 26100; Server = $false; Bleed = 10185 }
+        @{ Os = 26200; Server = $false; Bleed = 10185 }
+        @{ Os = 26300; Server = $false; Bleed = 10185 }
+        @{ Os = 28000; Server = $false; Bleed = 3779 }
+    ) {
+        # MSRC lowest fixed revision for CVE-2026-145705 (revision 1, 2026-12-08); the message in Step 1 relies on this
+        (Get-FixedOsRevision $Os $Server) | Should -BeGreaterOrEqual $Bleed
+    }
     It 'has no CVE-2026-105519 fixed revision for builds MSRC does not list' {
         Get-FixedOsRevision 9600 $true | Should -BeNullOrEmpty
         Get-FixedOsRevision 22631 $false | Should -BeNullOrEmpty

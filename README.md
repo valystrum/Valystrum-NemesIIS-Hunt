@@ -106,7 +106,8 @@ The report never contains secret values, only which kind of secret was found and
 1. **Isolate** the server. Preserve IIS and HTTPERR logs, `C:\Windows\Temp`,
    `Temporary ASP.NET Files` and suspicious files **before** changing anything.
 2. **Patch**: install the December 2026 .NET Framework update *and* the December Windows
-   cumulative update (fixes the related HTTP.sys bug CVE-2026-145705, "IIS2Bleed"). Restart.
+   cumulative update (fixes the related HTTP.sys bug CVE-2026-145705, "IIS2Bleed", which can leak
+   `web.config` including an explicit machine key). Restart.
 3. **Rotate** all ASP.NET machine keys (`web.config`, root `web.config`, `machine.config`, and
    `HKLM\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys`), connection strings and
    service-account passwords. Invalidate existing sessions.
