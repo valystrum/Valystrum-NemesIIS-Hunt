@@ -805,3 +805,42 @@ Describe 'Report redaction and structure (Phase D)' {
         }
     }
 }
+
+
+Describe 'Offline log traversal (Phase D)' {
+    It 'flags UNC and network paths as remote' {
+        Test-RemotePath '\\server\share\logs' | Should -BeTrue
+        Test-RemotePath '//server/share'          | Should -BeTrue
+    }
+    It 'treats an ordinary relative path as local' {
+        Test-RemotePath 'logs\sub\u_ex.log' | Should -BeFalse
+    }
+    It 'enumerates with an extension filter and bounded depth' {
+        $root = Join-Path $TestDrive 'logs'
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        1..3 | ForEach-Object { Set-Content -LiteralPath (Join-Path $root "u_ex$_.log") -Value 'x' }
+        Set-Content -LiteralPath (Join-Path $root 'readme.txt') -Value 'x'
+        $deep = Join-Path (Join-Path (Join-Path $root 'a') 'b') 'c'
+        New-Item -ItemType Directory -Path $deep -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $deep 'deep.log') -Value 'x'
+
+        $all = Get-BoundedFiles $root '.log'
+        $all.Files.Count   | Should -Be 4
+        $all.Files.Name    | Should -Not -Contain 'readme.txt'
+
+        $shallow = Get-BoundedFiles $root '.log' 1
+        $shallow.Files.Count     | Should -Be 3
+        ($shallow.Notes -join ';') | Should -Match 'depth cap'
+    }
+    It 'bounds the number of files returned' {
+        $root = Join-Path $TestDrive 'many'
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        1..5 | ForEach-Object { Set-Content -LiteralPath (Join-Path $root "f$_.log") -Value 'x' }
+        $r = Get-BoundedFiles $root '.log' 12 3
+        $r.Files.Count     | Should -Be 3
+        ($r.Notes -join ';') | Should -Match 'file cap'
+    }
+    It 'returns nothing for a missing root without throwing' {
+        (Get-BoundedFiles (Join-Path $TestDrive 'nope') '.log').Files.Count | Should -Be 0
+    }
+}

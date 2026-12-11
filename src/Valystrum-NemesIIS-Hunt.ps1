@@ -54,7 +54,9 @@ param(
     [switch]$ExitCode,
     [string]$PrivateIocFile,
     [int]$CorrelationMinutes = 15,
-    [switch]$Json
+    [switch]$Json,
+    [string[]]$LogPath,
+    [switch]$OnlyIisLogs
 )
 
 $ErrorActionPreference = 'Continue'
@@ -313,6 +315,43 @@ function Get-FileBuild([System.Diagnostics.FileVersionInfo]$Info) {
 function Test-PocBytes([byte[]]$Bytes) {
     $t = [Text.Encoding]::ASCII.GetString($Bytes) + [Text.Encoding]::Unicode.GetString($Bytes) + $(if ($Bytes.Length -gt 1) { [Text.Encoding]::Unicode.GetString($Bytes, 1, $Bytes.Length - 1) })
     $t -match 'NEMESIIS-RCE:|X-NemesIIS'
+}
+
+# --- Bounded, reparse-safe filesystem traversal (production safety; also used by -LogPath offline mode) ---
+$script:MaxScanDepth    = 12       # directory levels; stops runaway deep trees
+$script:MaxFilesPerRoot = 50000    # files per root; stops unexpectedly huge directories
+# True for UNC and network-mapped paths. Pure path classification; no filesystem access, so it is safe to call on bad input.
+function Test-RemotePath([string]$Path) {
+    if ($Path -match '^(\\\\|//)') { return $true }
+    try { $r = [IO.Path]::GetPathRoot($Path); if ($r) { return ((New-Object System.IO.DriveInfo $r).DriveType -eq [IO.DriveType]::Network) } } catch { return $false }
+    $false
+}
+# Enumerate files under $Root without following reparse points (junction/symlink loops), bounded by depth and count.
+# Returns the matching files plus notes for anything skipped, so a scan limit becomes recorded coverage, not silence.
+function Get-BoundedFiles {
+    param([string]$Root, [string[]]$Include, [int]$MaxDepth = $script:MaxScanDepth, [int]$MaxFiles = $script:MaxFilesPerRoot)
+    $files = New-Object System.Collections.Generic.List[object]
+    $notes = New-Object System.Collections.Generic.List[string]
+    if ($Root -and (Test-Path -LiteralPath $Root)) {
+        $stack = New-Object System.Collections.Generic.Stack[object]
+        $stack.Push([pscustomobject]@{ Path = $Root; Depth = 0 })
+        while ($stack.Count -and $files.Count -lt $MaxFiles) {
+            $node = $stack.Pop()
+            try { $children = @(Get-ChildItem -LiteralPath $node.Path -Force -ErrorAction Stop) }
+            catch { $notes.Add("access denied: $($node.Path)"); continue }
+            foreach ($c in $children) {
+                if ($c.PSIsContainer) {
+                    if (($c.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq [IO.FileAttributes]::ReparsePoint) { $notes.Add("skipped reparse point: $($c.FullName)"); continue }
+                    if ($node.Depth -ge $MaxDepth) { $notes.Add("depth cap ($MaxDepth): $($c.FullName)"); continue }
+                    $stack.Push([pscustomobject]@{ Path = $c.FullName; Depth = $node.Depth + 1 })
+                } elseif (-not $Include -or $c.Extension -in $Include) {
+                    $files.Add($c)
+                    if ($files.Count -ge $MaxFiles) { $notes.Add("file cap ($MaxFiles) reached under $Root"); break }
+                }
+            }
+        }
+    }
+    [pscustomobject]@{ Files = $files; Notes = $notes }
 }
 
 $IpRegex     = '(?<![\d.])(' + (($IocIPs | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')(?![\d.])'
@@ -828,6 +867,7 @@ if ($PrivateIocFile) {
     Add-Finding 'Private indicators' 'Info' "$($privateHashes.Count) private SHA-256 indicator(s) loaded from $(Split-Path -Leaf $PrivateIocFile)"
 }
 
+if (-not $OnlyIisLogs) {   # sections 1-8 are host inspection; -OnlyIisLogs analyses collected logs only
 # ================================================================= 1. Patch status
 Write-Section '1. Patch status'
 $os = Get-CimInstance Win32_OperatingSystem
@@ -1033,8 +1073,10 @@ foreach ($d in "$env:ProgramData", "$env:SystemDrive\Users\Public") {
     }
 }
 
+}   # end host-inspection sections 1-4
+
 # ================================================================= 5. Web roots / web shells
-Write-Section '5. Web roots and web shells'
+if (-not $OnlyIisLogs) { Write-Section '5. Web roots and web shells' }
 $ahc = "$env:windir\System32\inetsrv\config\applicationHost.config"
 $webRoots = New-Object System.Collections.Generic.List[string]
 $logDirs = New-Object System.Collections.Generic.List[string]
@@ -1042,6 +1084,7 @@ $webRoots.Add("$env:SystemDrive\inetpub\wwwroot")
 $webRoots.Add("$env:ProgramFiles\Windows Server\Bin\WebApps\Site")
 $logDirs.Add("$env:SystemDrive\inetpub\logs\LogFiles")
 $logDirs.Add("$env:windir\System32\LogFiles\HTTPERR")
+if (-not $OnlyIisLogs) {   # IIS config inspection + web-shell scan are host inspection
 if (Test-Path -LiteralPath $ahc) {
     try {
         [xml]$cfg = Get-Content -LiteralPath $ahc -Raw -ErrorAction Stop
@@ -1078,18 +1121,43 @@ foreach ($r in $webRoots) {
     }
 }
 
+}   # end host-inspection section 5
+
 # ================================================================= 6. IIS + HTTPERR logs
 Write-Section '6. IIS and HTTPERR logs'
-$logDirs = $logDirs | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
-$logFiles = @(foreach ($ld in $logDirs) { Get-ChildItem -LiteralPath $ld -Recurse -File -Filter *.log -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Since } })
+# Log source: offline collected logs (-LogPath) or this host's IIS log directories. -LogPath skips the LastWriteTime
+# pre-filter so previously collected logs (write time = when they were copied) are still parsed in full; the parser
+# always applies the -Since window to each parsed timestamp.
+$logNotes = New-Object System.Collections.Generic.List[string]
+if ($LogPath) {
+    $logDirs = @()
+    foreach ($p in $LogPath) {
+        if (-not (Test-Path -LiteralPath $p)) { $logNotes.Add("log path not found: $p"); continue }
+        if (Test-RemotePath $p) { $logNotes.Add("network/remote log path (reads may be slow; the share may change during analysis): $p") }
+        $logDirs += $p
+    }
+} else {
+    $logDirs = $logDirs | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
+}
+$logFiles = @()
+foreach ($ld in $logDirs) {
+    $scan = Get-BoundedFiles $ld '.log'
+    foreach ($n in $scan.Notes) { $logNotes.Add($n) }
+    $logFiles += @($scan.Files | Where-Object { $LogPath -or $_.LastWriteTime -ge $Since })
+}
 Add-Finding 'Logs scanned' 'Info' "$($logFiles.Count) log file(s) in: $($logDirs -join '; ')"
-# Staged files in the web root, collected here so the single log pass below can spot HTTP read-back of them.
+if ($logNotes.Count) { Add-Finding 'Log traversal notes' 'Info' ($logNotes -join '; ') }
+# Staged files in the web root (host mode only), collected so the single log pass below can spot HTTP read-back of them.
 $stageExt = '.zip', '.7z', '.rar', '.gz', '.cab', '.txt', '.bak', '.sql', '.csv', '.xml', '.json', '.dat', '.tmp', '.config'
-$staged = @(foreach ($r in $webRoots) { Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue |
-    Where-Object { $_.CreationTime -ge $Since -and $_.Extension -in $stageExt -and $_.Name -ne 'web.config' } })
+$staged = @()
+if (-not $OnlyIisLogs) {
+    $staged = @(foreach ($r in $webRoots) { Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.CreationTime -ge $Since -and $_.Extension -in $stageExt -and $_.Name -ne 'web.config' } })
+}
 # One structured pass over all logs: raw-line patterns, attacker-IP summary, staged read-back and NEM-HTTP rules.
 if ($logFiles.Count) { [void](Invoke-IisLogScan -Files $logFiles -Since $Since -Staged $staged) }
 
+if (-not $OnlyIisLogs) {   # event-log + live-state host inspection
 # ================================================================= 7. Event logs: process creation, PowerShell, file audit
 Write-Section '7. Event logs (4688, Sysmon, PowerShell, 4663)'
 $ShellChild = '\\(cmd|powershell|pwsh|whoami|certutil|findstr|reg|curl|net|net1|ipconfig|systeminfo|tasklist|hostname|netsh|schtasks|csc|bitsadmin|mshta|rundll32|wmic|nltest|arp|ping|ver|cscript|wscript|netstat|route|appcmd|aspnet_regiis)\.exe$'
@@ -1200,9 +1268,13 @@ try {
 $hosts = "$env:windir\System32\drivers\etc\hosts"
 if (Select-String -LiteralPath $hosts -Pattern "$IpRegex|$DomainRegex" -Quiet -ErrorAction SilentlyContinue) { Add-Finding 'hosts file IoC' 'High' $hosts }
 
+}   # end host-inspection sections 7-8
+
 # ================================================================= 9. Data exfiltration and stolen keys
 # Read-only. Never writes key values to the report, only which kind of secret was found where.
 Write-Section '9. Data exfiltration and stolen keys'
+
+if (-not $OnlyIisLogs) {   # 9a-9f are host inspection; 9g correlation (below) runs in every mode
 
 # --- 9a. Attacker output files that contain keys / config / secrets (Rapid7: these were read back by the attacker)
 $KeyRx = 'validationKey|decryptionKey|machineKey|AutoGenKey|connectionString|password|AWS_SECRET_ACCESS_KEY|@@[0-9a-fA-F]{10}:\d+:B@@|NEMESIIS\w*0[0-3]|S-1-5-82-'
@@ -1339,6 +1411,8 @@ foreach ($fw in 'Framework64', 'Framework') {
         }
     }
 }
+
+}   # end host-inspection sections 9a-9f
 
 # --- 9g. Correlate related suspicious requests into sequences (NEM-CORR-001). The individual findings above are kept.
 Invoke-RequestCorrelation -Records $SuspiciousRequests -WindowMinutes $CorrelationMinutes -ProcessSignals $HostProcessSignals
