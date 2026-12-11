@@ -24,6 +24,10 @@ Describe 'Script file' {
     It 'declares a version' {
         $Source | Should -Match 'Version:\s+\d+\.\d+\.\d+'
     }
+    It 'does not assert compromise from an attempt' {
+        $Source | Should -Not -Match 'treat the server as compromised'
+        $Source | Should -Not -Match 'assume these secrets were stolen'
+    }
 }
 
 Describe 'IoC data' {
@@ -55,6 +59,36 @@ Describe 'Exposure and indicator counts' {
     }
     It 'only lists check names that the script really reports' {
         foreach ($c in $ExposureChecks) { $Source | Should -Match ("Add-Finding '" + [regex]::Escape($c) + "'") -Because $c }
+    }
+}
+
+Describe 'Evidence classification (data model)' {
+    BeforeAll { $script:EvidenceTypes = 'Exposure', 'ExploitationAttempt', 'PotentialExecutionArtifact', 'PostExploitationActivity', 'Persistence', 'PotentialDataExfiltration', 'ConfirmedCompromiseEvidence', 'CoverageGap', 'Context' }
+    It 'classifies <Check> / <Sev> as <Type>' -ForEach @(
+        @{ Check = 'Patch'; Sev = 'High'; Type = 'Exposure' }
+        @{ Check = 'Compatibility override (may disable the fix)'; Sev = 'Medium'; Type = 'Exposure' }
+        @{ Check = 'IIS log: Attacker IP (IoC)'; Sev = 'High'; Type = 'ExploitationAttempt' }
+        @{ Check = 'Attacker-IP / exploit requests in IIS logs'; Sev = 'Medium'; Type = 'ExploitationAttempt' }
+        @{ Check = 'Key/secret dump file'; Sev = 'High'; Type = 'PotentialDataExfiltration' }
+        @{ Check = 'Scheduled task (IoC name)'; Sev = 'High'; Type = 'Persistence' }
+        @{ Check = 'Process audit'; Sev = 'Info'; Type = 'Context' }
+        @{ Check = 'New/changed web file'; Sev = 'Medium'; Type = 'PotentialExecutionArtifact' }
+    ) {
+        Get-DefaultEvidenceType $Check $Sev | Should -Be $Type
+    }
+    It 'always returns one of the defined categories' {
+        Get-DefaultEvidenceType 'Some brand new check' 'Medium' | Should -BeIn $EvidenceTypes
+        Get-DefaultEvidenceType 'Some brand new check' 'Info' | Should -BeIn $EvidenceTypes
+    }
+    It 'counts exposure from the explicit EvidenceType property, not only the check name' {
+        $c = Get-FindingCounts @([pscustomobject]@{ Check = 'A name not in the list'; Severity = 'High'; EvidenceType = 'Exposure' })
+        $c.High | Should -Be 0
+        $c.Exposure | Should -Be 1
+    }
+    It 'an ExploitationAttempt is not counted as exposure' {
+        $c = Get-FindingCounts @([pscustomobject]@{ Check = 'Attacker-IP / exploit requests in IIS logs'; Severity = 'Medium'; EvidenceType = 'ExploitationAttempt' })
+        $c.Medium | Should -Be 1
+        $c.Exposure | Should -Be 0
     }
 }
 
@@ -323,11 +357,12 @@ Describe 'Step 9 IIS log analysis' {
     AfterAll { Remove-Item -LiteralPath $LogDir -Recurse -Force -ErrorAction SilentlyContinue }
 
     It 'reports the staged file download as High' {
-        @($Results | Where-Object { $_.Check -eq 'Staged file downloaded' -and $_.Severity -eq 'High' }).Count | Should -Be 1   # @() because PS 5.1 gives a lone object no .Count
+        @($Results | Where-Object { $_.Check -eq 'Possible staged-file download' -and $_.Severity -eq 'High' }).Count | Should -Be 1   # @() because PS 5.1 gives a lone object no .Count
     }
-    It 'reports bytes returned to each attacker IP' {
-        $r = @($Results | Where-Object Check -eq 'Data returned to attacker (IIS)')
+    It 'reports attacker-IP request volume as Medium, not High (HTTP 200 is not proof)' {
+        $r = @($Results | Where-Object Check -eq 'Attacker-IP / exploit requests in IIS logs')
         $r.Count | Should -Be 2
+        @($r | Where-Object Severity -eq 'High').Count | Should -Be 0
         ($r.Detail -join ' ') | Should -Match ([regex]::Escape(('{0:N0} bytes' -f 900000)))   # N0 follows the machine's culture
     }
     It 'ignores normal traffic' {

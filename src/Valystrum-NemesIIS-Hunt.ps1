@@ -25,7 +25,7 @@
     A bad file stops the run, so a typo cannot give false assurance. Keep the file out of this repository.
 
 .PARAMETER ExitCode
-    Set the process exit code for RMM tools (run it with powershell.exe -File): 0 clean, 1 Medium indicators, 2 High indicators,
+    Set the process exit code for RMM tools (run it with powershell.exe -File): 0 clean, 1 Medium indicators, 2 High indicators (urgent, not proof of compromise),
     3 no indicators but something could not be read, 4 no indicators but exposed (unpatched or a setting that can disable the fix).
 
 .EXAMPLE
@@ -42,8 +42,8 @@
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
     IoC sources: Microsoft MSRC, Field Effect, Rapid7, Huntress, Acronis TRU, Sophos and others. See docs/SOURCES.md.
     NEMESIIS-HUNT-SELF  (marker: lets the script ignore its own PowerShell script-block log entries)
-    Severity: High = matches a published IoC, investigate as a compromise.
-              Medium = suspicious, needs review.  Info = context.
+    Severity: High = matches a published IoC or a strong artifact; investigate urgently as a likely compromise (not proof).
+              Medium = suspicious, or an exploitation attempt; needs review.  Info = context.
     No hits does not prove the server is clean: some evidence only exists if auditing
     (4688 with command line, 4663, PowerShell script block logging, Sysmon) was enabled.
 #>
@@ -222,12 +222,26 @@ function Get-FixedOsRevision {
 # Four-part numeric file version (FileVersion strings carry a "built by" suffix that [version] cannot parse).
 # Findings that say the server is exposed (unpatched, or a setting that can disable the fix), not that it was attacked.
 $ExposureChecks = 'Patch', 'Old System.Web loaded in w3wp.exe', 'Compatibility override (may disable the fix)'
+# Evidence category when a call site does not set -EvidenceType. The explicit property on a call overrides this; this is only the fallback.
+function Get-DefaultEvidenceType([string]$Check, [string]$Severity) {
+    if ($Check -in $ExposureChecks) { return 'Exposure' }
+    if ($Check -match 'audit|scanned|not present|logging|Local Administrators|IIS worker process|Private indicators|Coverage') { return 'Context' }
+    if ($Check -match 'IIS log:|user agent|Attacker-IP') { return 'ExploitationAttempt' }
+    if ($Check -match 'Key/secret dump|staged|Harvest|metadata|Outbound|Archive/dump|Upload|BITS|returned') { return 'PotentialDataExfiltration' }
+    if ($Check -match 'Exploit PoC|web file|web shell|Write probe') { return 'PotentialExecutionArtifact' }
+    if ($Check -match 'Scheduled task|Run key|Startup|Local account|Added to local group|service|Defender exclusion|IIS native module|IIS config') { return 'Persistence' }
+    if ($Severity -eq 'Info') { return 'Context' }
+    return 'PostExploitationActivity'
+}
+# A row is exposure if its own EvidenceType says so (explicit property), else by the check-name list (older rows and test fixtures).
+function Test-ExposureRow($Row) {
+    ($Row.PSObject.Properties['EvidenceType'] -and $Row.EvidenceType -eq 'Exposure') -or ($Row.Check -in $ExposureChecks)
+}
 function Get-FindingCounts($Rows) {
-    $ind = @($Rows | Where-Object { $_.Check -notin $ExposureChecks })
     [pscustomobject]@{
-        High     = @($ind | Where-Object Severity -eq 'High').Count
-        Medium   = @($ind | Where-Object Severity -eq 'Medium').Count
-        Exposure = @($Rows | Where-Object { $_.Check -in $ExposureChecks -and $_.Severity -ne 'Info' }).Count
+        High     = @($Rows | Where-Object { -not (Test-ExposureRow $_) -and $_.Severity -eq 'High' }).Count
+        Medium   = @($Rows | Where-Object { -not (Test-ExposureRow $_) -and $_.Severity -eq 'Medium' }).Count
+        Exposure = @($Rows | Where-Object { (Test-ExposureRow $_) -and $_.Severity -ne 'Info' }).Count
     }
 }
 # Excel runs a cell that starts with = + - or @ as a formula, and Detail can hold attacker-controlled log or command text.
@@ -285,8 +299,17 @@ $SuspPath = '\\Windows\\Temp\\|\\AppData\\Local\\Temp\\|\\ProgramData\\[^\\]+\.e
 # ----------------------------------------------------------------- helpers
 $Findings = New-Object System.Collections.Generic.List[object]
 function Add-Finding {
-    param([string]$Check, [ValidateSet('High','Medium','Info')][string]$Severity, [string]$Detail)
-    $Findings.Add([pscustomobject]@{ Severity = $Severity; Check = $Check; Detail = $Detail; Host = $env:COMPUTERNAME; Tool = 'Valystrum NemesIIS Hunt' })
+    param(
+        [string]$Check,
+        [ValidateSet('High','Medium','Info')][string]$Severity,
+        [string]$Detail,
+        [ValidateSet('Exposure','ExploitationAttempt','PotentialExecutionArtifact','PostExploitationActivity','Persistence','PotentialDataExfiltration','ConfirmedCompromiseEvidence','CoverageGap','Context')][string]$EvidenceType,
+        [ValidateSet('Low','Moderate','High')][string]$Confidence,
+        [string]$RuleId
+    )
+    if (-not $EvidenceType) { $EvidenceType = Get-DefaultEvidenceType $Check $Severity }
+    if (-not $Confidence) { $Confidence = @{ High = 'High'; Medium = 'Moderate'; Info = 'Low' }[$Severity] }
+    $Findings.Add([pscustomobject]@{ Severity = $Severity; Check = $Check; Detail = $Detail; EvidenceType = $EvidenceType; Confidence = $Confidence; RuleId = $RuleId; Host = $env:COMPUTERNAME; Tool = 'Valystrum NemesIIS Hunt' })
     $color = @{ High = 'Red'; Medium = 'Yellow'; Info = 'Gray' }[$Severity]
     Write-Host ("  [{0}] {1}: {2}" -f $Severity, $Check, $Detail) -ForegroundColor $color
 }
@@ -737,7 +760,7 @@ foreach ($td in $tempDirs) {
         $m = @(Select-String -LiteralPath $f.FullName -Pattern $KeyRx -AllMatches -ErrorAction SilentlyContinue)
         if ($m.Count) {
             $what = ($m | ForEach-Object { $_.Matches } | ForEach-Object { $_.Value } | Select-Object -Unique) -join ', '
-            Add-Finding 'Key/secret dump file' 'High' "$($f.FullName) ($($f.LastWriteTime)) contains [$what] - assume these secrets were stolen"
+            Add-Finding 'Key/secret dump file' 'High' "$($f.FullName) ($($f.LastWriteTime)) contains [$what]. An attacker output file holding secret-like strings: treat those secrets as potentially exposed and rotate them. The file existing does not by itself prove the attacker retrieved its contents." -EvidenceType PotentialDataExfiltration -Confidence Moderate
         }
     }
 }
@@ -844,7 +867,7 @@ foreach ($lf in $logFiles) {
         $ip = & $get 'c-ip'; $uri = & $get 'cs-uri-stem'; $st = & $get 'sc-status'
         $bytes = 0; [void][long]::TryParse((& $get 'sc-bytes'), [ref]$bytes)
         if ($stagedRx -and $uri -match $stagedRx -and $st -eq '200') {
-            Add-Finding 'Staged file downloaded' 'High' "$ip GET $uri ($bytes bytes) $(& $get 'date') $(& $get 'time')"
+            Add-Finding 'Possible staged-file download' 'High' "$ip GET $uri (HTTP 200, $bytes bytes) $(& $get 'date') $(& $get 'time'). A staged file was served over HTTP; confirm whether it held sensitive data." -EvidenceType PotentialDataExfiltration
         }
         if ($ip -match "^$IpRegex$" -or $line -match $exploitRx) {
             if (-not $stats.ContainsKey($ip)) { $stats[$ip] = [pscustomobject]@{ IP = $ip; Requests = 0; Bytes = 0; OK = 0; First = ''; Last = ''; Uris = @{} } }
@@ -855,8 +878,8 @@ foreach ($lf in $logFiles) {
     }
 }
 foreach ($s in $stats.Values | Sort-Object Bytes -Descending) {
-    $sev = if ($s.OK -gt 0) { 'High' } else { 'Medium' }
-    Add-Finding 'Data returned to attacker (IIS)' $sev ("{0}: {1} request(s), {2} HTTP 200, {3:N0} bytes sent back, {4} -> {5}, URIs: {6}" -f $s.IP, $s.Requests, $s.OK, $s.Bytes, $s.First, $s.Last, ($s.Uris.Keys -join ' '))
+    # An HTTP 200 means IIS sent a response, not that the exploit ran or data was exfiltrated. Report as a suspicious exploitation attempt (Medium), not confirmed data return.
+    Add-Finding 'Attacker-IP / exploit requests in IIS logs' 'Medium' ("{0}: {1} request(s), {2} with HTTP 200, {3:N0} bytes in responses, {4} -> {5}, URIs: {6}. A 200 shows a response was sent, not that code ran." -f $s.IP, $s.Requests, $s.OK, $s.Bytes, $s.First, $s.Last, ($s.Uris.Keys -join ' ')) -EvidenceType ExploitationAttempt
 }
 if ($noBytes) { Add-Finding 'IIS logging' 'Info' 'sc-bytes is not logged on some sites, so response sizes are unknown. Enable "Bytes Sent (sc-bytes)" in IIS Logging fields.' }
 
@@ -908,7 +931,7 @@ Add-Finding 'Keys/exfil note' 'Info' 'Code running inside w3wp.exe can read web.
 Write-Section 'Summary'
 if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
 $csv = Join-Path $OutDir ("Valystrum-NemesIIS-Hunt_{0}_{1}.csv" -f $env:COMPUTERNAME, (Get-Date -Format 'yyyyMMdd-HHmmss'))
-$Findings | Select-Object Severity, Check, @{ n = 'Detail'; e = { Get-SafeCsvText $_.Detail } }, Host, Tool | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8
+$Findings | Select-Object Severity, Check, @{ n = 'Detail'; e = { Get-SafeCsvText $_.Detail } }, Host, Tool, EvidenceType, Confidence, RuleId | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8
 $cnt = Get-FindingCounts $Findings
 $high = $cnt.High; $med = $cnt.Medium
 Write-Host ("Indicators - High: {0}   Medium: {1}   Exposure (patch/config): {2}   Report: {3}" -f $high, $med, $cnt.Exposure, $csv) -ForegroundColor Cyan
@@ -920,7 +943,7 @@ if (-not $logFiles.Count) { $gaps += 'no IIS log files read' }
 if ($gaps) { Write-Host ('Coverage gaps: ' + ($gaps -join '; ') + '. Findings may be missing.') -ForegroundColor Yellow }
 if ($high) {
     Write-Host @'
-HIGH findings = treat the server as compromised:
+HIGH findings need urgent investigation as a LIKELY compromise (a High finding is high-urgency, not proof):
   1. Isolate it. Preserve IIS + HTTPERR logs, C:\Windows\Temp, Temporary ASP.NET Files and suspicious files BEFORE changing anything.
   2. Install the Dec-2026 .NET Framework update + Windows cumulative update, restart.
   3. Then rotate ASP.NET machine keys (web.config, root web.config, machine.config; clear HKLM\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys

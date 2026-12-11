@@ -100,11 +100,11 @@ Invoke-Command -ComputerName $servers -FilePath .\src\Valystrum-NemesIIS-Hunt.ps
 
 Findings are printed in colour and saved to
 `Valystrum-NemesIIS-Hunt_<SERVER>_<yyyyMMdd-HHmmss>.csv` with the columns
-`Severity, Check, Detail, Host, Tool`.
+`Severity, Check, Detail, Host, Tool, EvidenceType, Confidence, RuleId`. The first five are unchanged for existing consumers; `EvidenceType` separates exposure from an exploitation attempt from post-exploitation activity, and `Confidence` (Low/Moderate/High) rates the strength of the evidence, not the probability of compromise.
 
 | Severity | Meaning | Action |
 |---|---|---|
-| **High** | Matches a published indicator | Treat the server as compromised |
+| **High** | Matches a published indicator or a strong artifact | Investigate urgently as a likely compromise (high-urgency, not proof) |
 | **Medium** | Suspicious, not a known indicator | Review manually |
 | **Info** | Context (versions, folders scanned, keys present) | None |
 
@@ -122,7 +122,7 @@ Add `-ExitCode` and run the script with `powershell.exe -File` (not `Invoke-Comm
 |---|---|
 | 0 | No indicators, not exposed, everything could be read |
 | 1 | Medium indicators: review |
-| 2 | High indicators: treat as compromised |
+| 2 | High indicators: investigate urgently as a likely compromise (not proof) |
 | 3 | No indicators, but something could not be read (see the coverage gaps) |
 | 4 | No indicators, but exposed: unpatched, or a setting that can disable the fix |
 

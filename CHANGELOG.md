@@ -6,7 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- Evidence model: every finding carries `EvidenceType` (Exposure, ExploitationAttempt, PotentialExecutionArtifact, PostExploitationActivity, Persistence, PotentialDataExfiltration, ConfirmedCompromiseEvidence, CoverageGap, Context) and `Confidence` (Low/Moderate/High), appended to the CSV after the existing five columns. Severity (High/Medium/Info) is unchanged. Exposure counting now uses the explicit `EvidenceType` property, with the check-name list as a fallback.
+
 ### Changed
+- Correctness: an HTTP 200 in IIS logs no longer raises severity. Attacker-IP / exploit requests are reported as Medium (an exploitation attempt), not as confirmed "data returned to attacker". Wording that asserted compromise from an attempt ("treat the server as compromised", "assume these secrets were stolen") is replaced with evidence-based language that separates an urgent High finding from verified compromise.
 - Docs: the README now lists the sources, the CVE-2026-105519 patch check and the two related IIS bugs, and adds limitations for Defender history and name-only file matches. CONTRIBUTING explains `$ExposureChecks`.
 
 ## [1.3.0] - 2026-12-11
