@@ -868,3 +868,13 @@ Describe 'Telemetry coverage states (Phase D)' {
         $CoverageGapStates | Should -Not -Contain 'No relevant events'
     }
 }
+
+
+Describe 'Output cap (Phase D)' {
+    It 'drops lower-severity findings past the cap but always keeps High' {
+        Test-FindingDropped 5   'Info'   10 | Should -BeFalse
+        Test-FindingDropped 10  'Info'   10 | Should -BeTrue
+        Test-FindingDropped 10  'Medium' 10 | Should -BeTrue
+        Test-FindingDropped 999 'High'   10 | Should -BeFalse
+    }
+}

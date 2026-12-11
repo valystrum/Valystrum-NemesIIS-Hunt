@@ -265,6 +265,9 @@ function Get-CoverageStateFromError([string]$Message) {
         default                                                             { 'Read failed' }
     }
 }
+# Output-cap predicate (production safety): once $Cap findings exist, only High findings still get through, so a runaway
+# log cannot produce unbounded Medium/Info output while High findings are always kept.
+function Test-FindingDropped([int]$Count, [string]$Severity, [int]$Cap) { $Count -ge $Cap -and $Severity -ne 'High' }
 # Short, stable fingerprint of a value: first 4 bytes of its SHA-256, so redacted evidence can still be correlated.
 function Get-ShortHash([string]$Value) {
     try {
@@ -809,6 +812,8 @@ function Invoke-RequestCorrelation {
 }
 
 # ----------------------------------------------------------------- helpers
+$script:MaxFindings = 20000       # output cap backstop; normal runs produce a few hundred findings
+$script:FindingsTruncated = $false
 $Findings = New-Object System.Collections.Generic.List[object]
 function Add-Finding {
     param(
@@ -820,6 +825,10 @@ function Add-Finding {
         [string]$RuleId,
         [hashtable]$Extra
     )
+    if (Test-FindingDropped $Findings.Count $Severity $script:MaxFindings) {
+        if (-not $script:FindingsTruncated) { $script:FindingsTruncated = $true; Write-Host "  [Info] Output cap reached ($script:MaxFindings findings); further non-High findings are suppressed." -ForegroundColor DarkYellow }
+        return
+    }
     if (-not $EvidenceType) { $EvidenceType = Get-DefaultEvidenceType $Check $Severity }
     if (-not $Confidence) { $Confidence = @{ High = 'High'; Medium = 'Moderate'; Info = 'Low' }[$Severity] }
     $x = if ($Extra) { $Extra } else { @{} }
