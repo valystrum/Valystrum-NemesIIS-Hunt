@@ -333,7 +333,7 @@ Describe 'Field Effect update 8 checks' {
     }
 }
 
-Describe 'Step 9 IIS log analysis' {
+Describe 'IIS log pass (Invoke-IisLogScan)' {
     BeforeAll {
         $script:LogDir = Join-Path ([IO.Path]::GetTempPath()) ("vnh-" + [guid]::NewGuid())
         New-Item -ItemType Directory -Path $LogDir | Out-Null
@@ -346,13 +346,11 @@ Describe 'Step 9 IIS log analysis' {
         ) | Set-Content -LiteralPath (Join-Path $LogDir 'u_ex261209.log')
 
         $script:Results = New-Object System.Collections.Generic.List[object]
-        function Add-Finding($Check, $Severity, $Detail) { $script:Results.Add([pscustomobject]@{ Check = $Check; Severity = $Severity; Detail = $Detail }) }
+        function Add-Finding { param([string]$Check, [string]$Severity, [string]$Detail, [string]$EvidenceType, [string]$Confidence, [string]$RuleId)
+            $script:Results.Add([pscustomobject]@{ Check = $Check; Severity = $Severity; Detail = $Detail; EvidenceType = $EvidenceType; Confidence = $Confidence; RuleId = $RuleId }) }
         $staged = @([pscustomobject]@{ Name = 'dump.zip' })
         $logFiles = @(Get-ChildItem -LiteralPath $LogDir -File)
-
-        $a = $Source.IndexOf('$exploitRx = ')
-        $b = $Source.IndexOf('# Outbound connections from IIS')
-        . ([scriptblock]::Create($Source.Substring($a, $b - $a)))
+        Invoke-IisLogScan -Files $logFiles -Since ([datetime]'2026-01-01') -Staged $staged | Out-Null
     }
     AfterAll { Remove-Item -LiteralPath $LogDir -Recurse -Force -ErrorAction SilentlyContinue }
 
@@ -365,8 +363,37 @@ Describe 'Step 9 IIS log analysis' {
         @($r | Where-Object Severity -eq 'High').Count | Should -Be 0
         ($r.Detail -join ' ') | Should -Match ([regex]::Escape(('{0:N0} bytes' -f 900000)))   # N0 follows the machine's culture
     }
+    It 'classifies the attacker-IP summary as an exploitation attempt' {
+        @($Results | Where-Object { $_.Check -eq 'Attacker-IP / exploit requests in IIS logs' -and $_.EvidenceType -eq 'ExploitationAttempt' }).Count | Should -Be 2
+    }
     It 'ignores normal traffic' {
         ($Results.Detail -join ' ') | Should -Not -Match '192\.0\.2\.10'
+    }
+    It 'reads each log file only once' {
+        # The scan opens each file via a single StreamReader pass; there is no second Select-String sweep in section 9.
+        $Source | Should -Not -Match 'foreach \(\$lf in \$logFiles\)'
+    }
+}
+
+Describe 'Behavioural rules fire through the log pass' {
+    BeforeAll {
+        $script:LogDir2 = Join-Path ([IO.Path]::GetTempPath()) ("vnh-" + [guid]::NewGuid())
+        New-Item -ItemType Directory -Path $LogDir2 | Out-Null
+        @(
+            '#Fields: date time c-ip cs-method cs-uri-stem cs-uri-query sc-status sc-bytes'
+            '2026-12-09 10:00:01 203.0.113.9 GET /WinSxS/x/default.aspx %23If%20P=0 200 10'
+        ) | Set-Content -LiteralPath (Join-Path $LogDir2 'u_ex261209b.log')
+        $script:Results2 = New-Object System.Collections.Generic.List[object]
+        function Add-Finding { param([string]$Check, [string]$Severity, [string]$Detail, [string]$EvidenceType, [string]$Confidence, [string]$RuleId)
+            $script:Results2.Add([pscustomobject]@{ Check = $Check; Severity = $Severity; Detail = $Detail; EvidenceType = $EvidenceType; Confidence = $Confidence; RuleId = $RuleId }) }
+        Invoke-IisLogScan -Files @(Get-ChildItem -LiteralPath $LogDir2 -File) -Since ([datetime]'2026-01-01') -Staged @() | Out-Null
+    }
+    AfterAll { Remove-Item -LiteralPath $LogDir2 -Recurse -Force -ErrorAction SilentlyContinue }
+
+    It 'raises a NEM-HTTP rule finding carrying the RuleId and EvidenceType' {
+        $r = @($Results2 | Where-Object { $_.RuleId -eq 'NEM-HTTP-001' })
+        $r.Count | Should -BeGreaterThan 0
+        $r[0].EvidenceType | Should -Be 'ExploitationAttempt'
     }
 }
 

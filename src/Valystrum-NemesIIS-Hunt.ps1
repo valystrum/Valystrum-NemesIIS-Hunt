@@ -552,6 +552,102 @@ function Invoke-NemRules($Record) {
     }
 }
 
+# ----------------------------------------------------------------- log scan (single structured pass over IIS/HTTPERR)
+# Raw-line patterns reported in section 6 (name -> severity + regex). Severities are preserved from the original design.
+$script:LogPatterns = [ordered]@{
+    'Attacker IP (IoC)'                  = @{ Sev = 'High';   Rx = $IpRegex }
+    'Unicode quotes / line separators'   = @{ Sev = 'High';   Rx = $QuoteRx }
+    'WinSxS default.aspx (public PoC)'   = @{ Sev = 'High';   Rx = 'winsxs.*default\.aspx' }
+    'Web shell request'                  = @{ Sev = 'High';   Rx = '/(w[0-9a-f]{8}|_vti_[0-9a-f]{6}|svc_[0-9a-z]{6})\.aspx' }
+    'VB source in the URL'               = @{ Sev = 'High';   Rx = 'Shared(\+|%20|\s)Sub(\+|%20|\s)New|HttpContext\.Current\.Response|Sub(\+|%20)R\(__ctrl' }
+    'VB conditional compile in the URL (single vendor)' = @{ Sev = 'Medium'; Rx = '(#|%23)(If|Const)(\+|%20)P=[01]' }
+    'Command output read-back o_xxxxxx.txt' = @{ Sev = 'High'; Rx = '/o_[a-z0-9]{6}\.txt' }
+    'NemesIIS tool user agent'           = @{ Sev = 'Medium'; Rx = 'nemesiis' }
+    '"..." path segment (3+ dots)'       = @{ Sev = 'Medium'; Rx = '(/|%2f)\.{3,}(/|%2f|\s)' }
+    'URL stem of 250+ characters'        = @{ Sev = 'Medium'; Rx = '(?<=\s)/\S{249,}(?=\s)' }
+    'Very long repeated character'       = @{ Sev = 'Medium'; Rx = '([^\s])\1{150,}' }
+    'Cookieless session segment (S(..))' = @{ Sev = 'Medium'; Rx = '/\((S|A|F|X)\([^)\s]*\)\)' }
+}
+# Exploit-shape regex used to pull attacker-request lines into the per-IP summary (section 9).
+$script:ExploitRx = "$QuoteRx|winsxs.*default\.aspx|/(w[0-9a-f]{8}|_vti_[0-9a-f]{6}|svc_[0-9a-z]{6})\.aspx"
+
+# One pass over every log file: each file is read once, then every record feeds the raw-line patterns, the attacker-IP
+# summary, the staged-file read-back check and the behavioural NEM-HTTP rules. Emits findings through Add-Finding and
+# returns the suspicious records (for correlation). $Staged is the web-root file list collected by the caller.
+function Invoke-IisLogScan {
+    param([object[]]$Files, [datetime]$Since, [object[]]$Staged, [int]$MaxRuleFindings = 200)
+    $stagedRx = $null
+    if ($Staged -and @($Staged).Count) { $stagedRx = '(' + ((@($Staged) | ForEach-Object { [regex]::Escape($_.Name) }) -join '|') + ')' }
+    $patCount = @{}; $patHits = @{}; $stats = @{}; $noBytes = $false; $ruleCount = 0
+    $suspicious = New-Object System.Collections.Generic.List[object]
+    foreach ($lf in $Files) {
+        $isErr = ($lf.Name -like 'httperr*')
+        $records = if ($isErr) { ConvertFrom-HttpErrLogFile $lf.FullName $Since } else { ConvertFrom-W3CLogFile $lf.FullName $Since }
+        foreach ($rec in $records) {
+            $raw = [string]$rec.RawLine
+            $ts = if ($rec.TimestampUtc) { $rec.TimestampUtc.ToString('yyyy-MM-dd HH:mm:ss') } else { '' }
+            # (a) raw-line patterns (section 6): count per pattern, keep the first five lines
+            foreach ($name in $LogPatterns.Keys) {
+                if ($raw -match $LogPatterns[$name].Rx) {
+                    if (-not $patCount.ContainsKey($name)) { $patCount[$name] = 0; $patHits[$name] = New-Object System.Collections.Generic.List[string] }
+                    $patCount[$name]++
+                    if ($patHits[$name].Count -lt 5) {
+                        $ln = $raw; if ($ln.Length -gt 400) { $ln = $ln.Substring(0, 400) + '...' }
+                        $patHits[$name].Add("$(Split-Path $rec.SourceFile -Leaf):$($rec.LineNumber) $ln")
+                    }
+                }
+            }
+            # normalized fields (W3C and HTTPERR differ)
+            if ($isErr) {
+                $ip = [string]$rec.ClientIp; $stem = ([string]$rec.Uri -split '\?', 2)[0]
+                $query = if ([string]$rec.Uri -match '\?') { ([string]$rec.Uri -split '\?', 2)[1] } else { '' }
+                $status = [string]$rec.HttpStatus; $bytes = 0
+                $ruleRec = [pscustomobject]@{ UriStem = $stem; UriQuery = $query; UserAgent = ''; HttpStatus = $status }
+            } else {
+                $ip = [string]$rec.ClientIp; $stem = [string]$rec.UriStem; $status = [string]$rec.HttpStatus
+                $bytes = 0; [void][long]::TryParse([string]$rec.BytesSent, [ref]$bytes)
+                if ([string]$rec.BytesSent -eq '') { $noBytes = $true }
+                $ruleRec = $rec
+            }
+            # (b) staged-file read-back (section 9e)
+            if ($stagedRx -and $stem -match $stagedRx -and $status -eq '200') {
+                Add-Finding 'Possible staged-file download' 'High' "$ip GET $stem (HTTP 200, $bytes bytes) $ts. A staged file was served over HTTP; confirm whether it held sensitive data." -EvidenceType PotentialDataExfiltration
+                $suspicious.Add($rec)
+            }
+            # (c) attacker-IP / exploit-request summary (section 9)
+            if (($ip -match "^$IpRegex$") -or ($raw -match $ExploitRx)) {
+                if (-not $stats.ContainsKey($ip)) { $stats[$ip] = [pscustomobject]@{ IP = $ip; Requests = 0; Bytes = 0; OK = 0; First = ''; Last = ''; Uris = @{} } }
+                $s = $stats[$ip]; $s.Requests++; $s.Bytes += $bytes; if ($status -eq '200') { $s.OK++ }
+                if (-not $s.First) { $s.First = $ts }; $s.Last = $ts
+                if ($s.Uris.Count -lt 5) { $s.Uris[$stem] = $true }
+                $suspicious.Add($rec)
+            }
+            # (d) behavioural rules (bounded)
+            if ($ruleCount -lt $MaxRuleFindings) {
+                foreach ($m in Invoke-NemRules $ruleRec) {
+                    $ruleCount++
+                    $snip = $stem; if ($query) { $snip += '?' + $query }
+                    if ($snip.Length -gt 300) { $snip = $snip.Substring(0, 300) + '...' }
+                    Add-Finding ("IIS rule {0}: {1}" -f $m.RuleId, $m.Title) $m.Severity ("{0} {1} HTTP {2} [{3}] {4}:{5} {6}" -f $ts, $ip, $status, ($m.MatchedIndicators -join ','), (Split-Path $rec.SourceFile -Leaf), $rec.LineNumber, $snip) -EvidenceType $m.EvidenceType -Confidence $m.Confidence -RuleId $m.RuleId
+                    $suspicious.Add($rec)
+                    if ($ruleCount -ge $MaxRuleFindings) { break }
+                }
+            }
+        }
+    }
+    foreach ($name in $LogPatterns.Keys) {
+        if (-not $patCount.ContainsKey($name)) { continue }
+        Add-Finding "IIS log: $name" $LogPatterns[$name].Sev "$($patCount[$name]) line(s). First hits:"
+        foreach ($h in $patHits[$name]) { Add-Finding "IIS log: $name" $LogPatterns[$name].Sev $h }
+    }
+    foreach ($s in $stats.Values | Sort-Object Bytes -Descending) {
+        Add-Finding 'Attacker-IP / exploit requests in IIS logs' 'Medium' ("{0}: {1} request(s), {2} with HTTP 200, {3:N0} bytes in responses, {4} -> {5}, URIs: {6}. A 200 shows a response was sent, not that code ran." -f $s.IP, $s.Requests, $s.OK, $s.Bytes, $s.First, $s.Last, ($s.Uris.Keys -join ' ')) -EvidenceType ExploitationAttempt
+    }
+    if ($noBytes) { Add-Finding 'IIS logging' 'Info' 'sc-bytes is not logged on some sites, so response sizes are unknown. Enable "Bytes Sent (sc-bytes)" in IIS Logging fields.' }
+    $script:SuspiciousRequests = $suspicious
+    , $suspicious
+}
+
 # ----------------------------------------------------------------- helpers
 $Findings = New-Object System.Collections.Generic.List[object]
 function Add-Finding {
@@ -866,35 +962,15 @@ foreach ($r in $webRoots) {
 
 # ================================================================= 6. IIS + HTTPERR logs
 Write-Section '6. IIS and HTTPERR logs'
-$logPatterns = [ordered]@{
-    'Attacker IP (IoC)'                  = @{ Sev = 'High';   Rx = $IpRegex }
-    'Unicode quotes / line separators'   = @{ Sev = 'High';   Rx = $QuoteRx }
-    'WinSxS default.aspx (public PoC)'   = @{ Sev = 'High';   Rx = 'winsxs.*default\.aspx' }
-    'Web shell request'                  = @{ Sev = 'High';   Rx = '/(w[0-9a-f]{8}|_vti_[0-9a-f]{6}|svc_[0-9a-z]{6})\.aspx' }
-    'VB source in the URL'               = @{ Sev = 'High';   Rx = 'Shared(\+|%20|\s)Sub(\+|%20|\s)New|HttpContext\.Current\.Response|Sub(\+|%20)R\(__ctrl' }
-    'VB conditional compile in the URL (single vendor)' = @{ Sev = 'Medium'; Rx = '(#|%23)(If|Const)(\+|%20)P=[01]' }
-    'Command output read-back o_xxxxxx.txt' = @{ Sev = 'High'; Rx = '/o_[a-z0-9]{6}\.txt' }
-    'NemesIIS tool user agent'           = @{ Sev = 'Medium'; Rx = 'nemesiis' }
-    '"..." path segment (3+ dots)'       = @{ Sev = 'Medium'; Rx = '(/|%2f)\.{3,}(/|%2f|\s)' }
-    'URL stem of 250+ characters'        = @{ Sev = 'Medium'; Rx = '(?<=\s)/\S{249,}(?=\s)' }
-    'Very long repeated character'       = @{ Sev = 'Medium'; Rx = '([^\s])\1{150,}' }
-    'Cookieless session segment (S(..))' = @{ Sev = 'Medium'; Rx = '/\((S|A|F|X)\([^)\s]*\)\)' }
-}
 $logDirs = $logDirs | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
 $logFiles = @(foreach ($ld in $logDirs) { Get-ChildItem -LiteralPath $ld -Recurse -File -Filter *.log -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Since } })
 Add-Finding 'Logs scanned' 'Info' "$($logFiles.Count) log file(s) in: $($logDirs -join '; ')"
-if ($logFiles.Count) {
-    foreach ($name in $logPatterns.Keys) {
-        $hits = @(Select-String -LiteralPath $logFiles.FullName -Pattern $logPatterns[$name].Rx -ErrorAction SilentlyContinue)
-        if ($hits.Count) {
-            Add-Finding "IIS log: $name" $logPatterns[$name].Sev "$($hits.Count) line(s). First hits:"
-            foreach ($h in $hits | Select-Object -First 5) {
-                $line = $h.Line; if ($line.Length -gt 400) { $line = $line.Substring(0, 400) + '...' }
-                Add-Finding "IIS log: $name" $logPatterns[$name].Sev "$($h.Filename):$($h.LineNumber) $line"
-            }
-        }
-    }
-}
+# Staged files in the web root, collected here so the single log pass below can spot HTTP read-back of them.
+$stageExt = '.zip', '.7z', '.rar', '.gz', '.cab', '.txt', '.bak', '.sql', '.csv', '.xml', '.json', '.dat', '.tmp', '.config'
+$staged = @(foreach ($r in $webRoots) { Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue |
+    Where-Object { $_.CreationTime -ge $Since -and $_.Extension -in $stageExt -and $_.Name -ne 'web.config' } })
+# One structured pass over all logs: raw-line patterns, attacker-IP summary, staged read-back and NEM-HTTP rules.
+if ($logFiles.Count) { [void](Invoke-IisLogScan -Files $logFiles -Since $Since -Staged $staged) }
 
 # ================================================================= 7. Event logs: process creation, PowerShell, file audit
 Write-Section '7. Event logs (4688, Sysmon, PowerShell, 4663)'
@@ -1088,10 +1164,7 @@ foreach ($e in Get-Evt -LogName 'Application' -Id 1316) {
 }
 
 # --- 9e. Evidence of data leaving the server
-# Staged data in web roots (copied there to download over HTTP)
-$stageExt = '.zip', '.7z', '.rar', '.gz', '.cab', '.txt', '.bak', '.sql', '.csv', '.xml', '.json', '.dat', '.tmp', '.config'
-$staged = @(foreach ($r in $webRoots) { Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue |
-    Where-Object { $_.CreationTime -ge $Since -and $_.Extension -in $stageExt -and $_.Name -ne 'web.config' } })
+# Staged data in web roots (copied there to download over HTTP). $staged was collected in section 6 for the log pass.
 foreach ($s in $staged) { Add-Finding 'Possible staged data in web root' 'Medium' "$($s.FullName) ($([math]::Round($s.Length/1KB)) KB, created $($s.CreationTime))" }
 # Archives / large dumps in Temp
 foreach ($td in $tempDirs) {
@@ -1102,42 +1175,8 @@ foreach ($td in $tempDirs) {
     }
 }
 
-# IIS logs: how much data went back to attacker IPs / exploit requests, and were staged files downloaded?
-$exploitRx = "$QuoteRx|winsxs.*default\.aspx|/(w[0-9a-f]{8}|_vti_[0-9a-f]{6}|svc_[0-9a-z]{6})\.aspx"
-$stagedRx = if ($staged.Count) { '(' + (($staged | ForEach-Object { [regex]::Escape($_.Name) }) -join '|') + ')' } else { $null }
-$pat = "^#Fields:|$IpRegex|$exploitRx" + $(if ($stagedRx) { "|$stagedRx" } else { '' })
-$stats = @{}; $noBytes = $false
-foreach ($lf in $logFiles) {
-    $idx = $null
-    foreach ($m in Select-String -LiteralPath $lf.FullName -Pattern $pat -ErrorAction SilentlyContinue) {
-        $line = $m.Line
-        if ($line.StartsWith('#Fields:')) {
-            $names = $line.Substring(8).Trim() -split '\s+'; $idx = @{}
-            for ($i = 0; $i -lt $names.Count; $i++) { $idx[$names[$i]] = $i }
-            if (-not $idx.ContainsKey('sc-bytes')) { $noBytes = $true }
-            continue
-        }
-        if (-not $idx -or $line.StartsWith('#')) { continue }
-        $v = $line -split '\s+'
-        $get = { param($n) if ($idx.ContainsKey($n) -and $idx[$n] -lt $v.Count) { $v[$idx[$n]] } else { '' } }
-        $ip = & $get 'c-ip'; $uri = & $get 'cs-uri-stem'; $st = & $get 'sc-status'
-        $bytes = 0; [void][long]::TryParse((& $get 'sc-bytes'), [ref]$bytes)
-        if ($stagedRx -and $uri -match $stagedRx -and $st -eq '200') {
-            Add-Finding 'Possible staged-file download' 'High' "$ip GET $uri (HTTP 200, $bytes bytes) $(& $get 'date') $(& $get 'time'). A staged file was served over HTTP; confirm whether it held sensitive data." -EvidenceType PotentialDataExfiltration
-        }
-        if ($ip -match "^$IpRegex$" -or $line -match $exploitRx) {
-            if (-not $stats.ContainsKey($ip)) { $stats[$ip] = [pscustomobject]@{ IP = $ip; Requests = 0; Bytes = 0; OK = 0; First = ''; Last = ''; Uris = @{} } }
-            $s = $stats[$ip]; $s.Requests++; $s.Bytes += $bytes; if ($st -eq '200') { $s.OK++ }
-            $ts = "$(& $get 'date') $(& $get 'time')"; if (-not $s.First) { $s.First = $ts }; $s.Last = $ts
-            if ($s.Uris.Count -lt 5) { $s.Uris[$uri] = $true }
-        }
-    }
-}
-foreach ($s in $stats.Values | Sort-Object Bytes -Descending) {
-    # An HTTP 200 means IIS sent a response, not that the exploit ran or data was exfiltrated. Report as a suspicious exploitation attempt (Medium), not confirmed data return.
-    Add-Finding 'Attacker-IP / exploit requests in IIS logs' 'Medium' ("{0}: {1} request(s), {2} with HTTP 200, {3:N0} bytes in responses, {4} -> {5}, URIs: {6}. A 200 shows a response was sent, not that code ran." -f $s.IP, $s.Requests, $s.OK, $s.Bytes, $s.First, $s.Last, ($s.Uris.Keys -join ' ')) -EvidenceType ExploitationAttempt
-}
-if ($noBytes) { Add-Finding 'IIS logging' 'Info' 'sc-bytes is not logged on some sites, so response sizes are unknown. Enable "Bytes Sent (sc-bytes)" in IIS Logging fields.' }
+# Attacker-IP summary, staged-file read-back, sc-bytes coverage and NEM-HTTP rules are produced by the single
+# structured log pass in section 6 (Invoke-IisLogScan), so the logs are not scanned again here.
 
 # Outbound connections from IIS and the tools attackers launch from it (Sysmon 3)
 $Private = '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|0\.0\.0\.0|::1$|fe80:|fc|fd)'
