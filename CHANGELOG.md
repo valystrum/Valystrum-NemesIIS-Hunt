@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.6] - 2026-12-11
+
+### Added
+- IoC: 85 more payload / staging host IPs and 5 SHA-256 hashes from rows the Sophos IoC CSV gained after 2026-12-10 (Sophos telemetry).
+- IoC: staging server `198.211.100.122` and the SHA-256 of 8 tools and the web shell dropper found on it (SOCRadar).
+- IoC from Field Effect update 8: `C:\inetpub\wwwroot\default_jsbg.ashx` and its SHA-256, the decimal-address download `//3024601841`.
+- Medium IIS log pattern for `#If+P=0` / `#Const+P=1` in request paths (Field Effect update 8, one vendor).
+
 ## [1.1.5] - 2026-12-11
 
 ### Changed

@@ -28,7 +28,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   1.1.5
+    Version:   1.1.6
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -81,7 +81,25 @@ $IocIPs = @(
     '200.125.32.102','206.238.180.72','208.123.119.125',
     # Bitdefender IoC CSV 2026_12-nemesiis-iocs.csv (Bitdefender telemetry, updated 2026-12-10): stager, beacon and payload hosts, scanner and follow-on sources
     '38.33.137.145','38.33.137.163','38.33.129.162','38.33.135.99','212.83.162.37','104.223.123.137',
-    '154.66.106.155','91.92.43.233','149.71.98.81','177.72.161.228'
+    '154.66.106.155','91.92.43.233','149.71.98.81','177.72.161.228',
+    # Sophos IoC CSV, rows added after 2026-12-10 (Sophos telemetry): more payload and staging hosts
+    '64.204.80.111','144.76.60.58','221.121.2.177','94.183.156.20','89.39.66.235','81.22.193.248',
+    '185.23.253.98','217.138.201.140','9.247.136.111','45.61.129.114','198.200.58.21','158.247.202.78',
+    '203.91.76.102','183.82.123.79','51.15.109.222','8.221.108.61','59.110.156.10','204.12.163.85',
+    '201.235.66.22','111.124.198.113','103.40.14.87','171.232.252.238','120.199.9.131','110.42.32.117',
+    '47.79.86.207','111.170.153.149','8.138.87.19','43.226.58.240','94.103.168.97','222.138.96.137',
+    '36.154.76.210','31.24.80.50','117.187.184.207','116.62.4.149','58.87.96.44','114.66.36.40',
+    '43.163.227.71','152.233.30.18','103.88.33.101','185.229.190.98','144.52.87.41','82.156.215.91',
+    '180.188.16.105','51.75.116.50','156.234.168.2','144.52.87.11','155.117.98.101','104.233.151.35',
+    '68.221.224.102','198.38.83.6','191.101.130.216','102.220.160.82','77.74.96.2','146.4.7.30',
+    '188.166.25.149','136.244.112.248','103.121.91.75','149.104.78.225','83.96.72.1','188.190.31.57',
+    '172.105.169.125','196.206.225.68','196.206.225.70','185.211.100.226','105.66.133.67','42.61.41.5',
+    '106.51.68.70','72.2.1.24','91.231.186.50','159.65.135.219','189.105.65.64','210.1.226.5',
+    '66.154.101.49','47.243.64.18','177.11.55.112','38.98.2.33','38.98.2.44','67.205.0.146',
+    '170.39.193.185','176.52.129.69','111.93.127.58','120.29.5.1','189.172.26.35','181.193.33.234',
+    '64.89.161.7',
+    # SOCRadar: staging and payload server it examined
+    '198.211.100.122'
 )
 $IocDomains = @(
     '179.43.175.22.nip.io','filebin.net','td-pool-01.f1push-eino.workers.dev','gulf.moneroocean.stream',
@@ -126,6 +144,23 @@ $IocHashes = @{
     '0c1abd84493b0f6b8599c643fdfa448c3f48b50035f2df16e09f4d1f803e39b7' = 'ransomware detected as Mallox, run as svchost.<5 random>.exe in System32 (Bitdefender; sample not analyzed)'
     '56813d5b3e613d332cb471b1a777c111a87cb16bfa568a23b639f7bc16b17666' = 'nvm.exe dropper from 212.83.162.37 (Bitdefender)'
     'bfb26c32a47b6ddd438b9073067353a3b7dc8083402e7cb5b2330ff89fde023d' = 'file.exe shellcode loader from 104.223.123.137 (Bitdefender)'
+    # Sophos IoC CSV, rows added after 2026-12-10 (Sophos telemetry; file names not given)
+    '614d9655e4b4b5378a071b05249325c0458f56c2619e591073320fbbe4570903' = 'listed by Sophos telemetry without a file name'
+    'ff831846e0d711dd62e52d67d5c227eba485ce13a2ca2e7df43a1afc39830fee' = 'listed by Sophos telemetry without a file name'
+    '283ef4e594e3734351c9a194282f0fde0d33f5858d6fb0c540c96a30fa61af9a' = 'listed by Sophos telemetry without a file name'
+    '06976b61abf2984b2640788c1c97b719aa61cd9db54c8d483356d68d39c82511' = 'listed by Sophos telemetry without a file name'
+    '8e096c05848226d78dd348d8a8697ac424314fe5428233576eb0cd1a9cb87304' = 'listed by Sophos telemetry without a file name'
+    # Field Effect update 8 (2026-12-11 15:50 UTC)
+    '02c0fd66befa3ef31122fa7dcecf43510c1f067e93e43a0427ef98a72bcdecb0' = 'default_jsbg.ashx encrypted web shell, hash computed from the Base64 in the command (Field Effect)'
+    # SOCRadar: tools found on the staging server 198.211.100.122
+    '86c594cadd28bae02a1e24e70b1de54e0858cd0cdc6f54047fba80a5924ed60b' = 'EfsPotato.exe (SOCRadar)'
+    '8524fbc0d73e711e69d60c64f1f1b7bef35c986705880643dd4d5e17779e586d' = 'ps64.exe PrintSpoofer x64 (SOCRadar)'
+    'be02ad3f4d5a213a1e081ed5760cc0f062dc1cd60d259c45cde1b02f3d934bf4' = 'psp2.bin PrintSpoofer .NET port (SOCRadar)'
+    '95b115038debcff42c6fe6cf1a89e4072b3e03f360ef62460cffcf7f5f4bdda7' = 'pnp46.exe PrintNotifyPotato (SOCRadar)'
+    '162e733b7faacddeb01319ad7a35c05aca5954a2832e1b23aad39ec49f6138b2' = 'i4610_pnp.dll / i4610_PNP360.dll PNP360 (SOCRadar)'
+    '5291c6505d50e3d5797084929f250adddcc36f926bbe1bcf56af46c3bdae513c' = 'mrsx.exe named pipe impersonation tool (SOCRadar)'
+    '32265dba6092b3a07215cf747b4b74b5102c71121dbc517b536d1c8a2dc6e067' = 'd.exe named pipe impersonation tool (SOCRadar)'
+    'feddb10673b1a06b53de61fd871c66f13b199244ad3a58686a4d834674837838' = 'payload.ps1 web shell dropper (SOCRadar)'
 }
 # December 8, 2026 .NET Framework fixes, from Microsoft's MSRC update guide (CVE-2026-142748, revision 2.1).
 # Windows Server 2012 / 2012 R2 have no row: Microsoft lists no fix for them.
@@ -195,7 +230,8 @@ $CmdRegex = @(
     'echo HG[0-9a-fA-F]{8}', 'echo NMT\d', 'hdbnljaf', 'filebin', '169\.254\.169\.254',
     'metadata\.google\.internal', 'wlan show profiles', 'avkiller', 'winsvc\.exe', 'svchost\.exe"?\s+--(bypass|nosb)',
     'AGHelper', 'nm-helper', 'v8agent', 'Swagger/(Display|Define)/ver2', 'AWS_ACCESS_KEY_ID', 'DATABASE_URL',
-    'EdgeComponentStaging', 'ProgramData\\netsvc', 'set /a \d{6,}-1', 'MARKEROK'
+    'EdgeComponentStaging', 'ProgramData\\netsvc', 'set /a \d{6,}-1', 'MARKEROK',
+    '//3024601841[:/]'
 ) -join '|'
 # Machine-key theft (Field Effect, Rapid7, Huntress): file search, registry, appcmd / aspnet_regiis, in-process reflection
 $MachineKeyRx = 'AutoGenKey|c:"?machineKey|findstr.*machineKey|appcmd(\.exe)?["]?\s+list\s+config\s+.*machineKey|aspnet_regiis(\.exe)?["]?\s+-pdf?\s+.*machineKey|GetApplicationConfig|ValidationKeyInternal|DecryptionKeyInternal|s_autogenKeys'
@@ -253,7 +289,7 @@ function Test-FileIoc([string]$Path, [string]$Context) {
     } catch {}
 }
 
-Write-Host "Valystrum NemesIIS Hunt v1.1.5 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
+Write-Host "Valystrum NemesIIS Hunt v1.1.6 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
 Write-Host "NemesIIS (CVE-2026-142748) hunt on $env:COMPUTERNAME - window $($Since.ToString('yyyy-MM-dd')) to now" -ForegroundColor Cyan
 
 # ================================================================= 1. Patch status
@@ -415,7 +451,9 @@ $fixedPaths = @(
     "$env:ProgramData\netsvc", "$env:ProgramData\b.bat", "$env:ProgramData\pwsh.exe", "$env:ProgramData\b\p.ps1",
     "$env:windir\Temp\b.dat", "$env:SystemDrive\Users\Public\ws.b64", "$env:SystemDrive\Users\Public\pot.ps1",
     # Bitdefender
-    "$env:ProgramData\WinHost\winhost.exe", "$env:SystemDrive\Users\Public\nvm.exe"
+    "$env:ProgramData\WinHost\winhost.exe", "$env:SystemDrive\Users\Public\nvm.exe",
+    # Field Effect update 8 (attempted write; not established that it was created)
+    "$env:SystemDrive\inetpub\wwwroot\default_jsbg.ashx"
 )
 foreach ($p in $fixedPaths) {
     if (Test-Path -LiteralPath $p) { Add-Finding 'IoC file present' 'High' "$p ($((Get-Item -LiteralPath $p -Force).LastWriteTime))"; Test-FileIoc $p 'IoC path' }
@@ -501,6 +539,7 @@ $logPatterns = [ordered]@{
     'WinSxS default.aspx (public PoC)'   = @{ Sev = 'High';   Rx = 'winsxs.*default\.aspx' }
     'Web shell request'                  = @{ Sev = 'High';   Rx = '/(w[0-9a-f]{8}|_vti_[0-9a-f]{6}|svc_[0-9a-z]{6})\.aspx' }
     'VB source in the URL'               = @{ Sev = 'High';   Rx = 'Shared(\+|%20|\s)Sub(\+|%20|\s)New|HttpContext\.Current\.Response|Sub(\+|%20)R\(__ctrl' }
+    'VB conditional compile in the URL (single vendor)' = @{ Sev = 'Medium'; Rx = '(#|%23)(If|Const)(\+|%20)P=[01]' }
     'Command output read-back o_xxxxxx.txt' = @{ Sev = 'High'; Rx = '/o_[a-z0-9]{6}\.txt' }
     'NemesIIS tool user agent'           = @{ Sev = 'Medium'; Rx = 'nemesiis' }
     '"..." path segment (3+ dots)'       = @{ Sev = 'Medium'; Rx = '(/|%2f)\.{3,}(/|%2f|\s)' }
