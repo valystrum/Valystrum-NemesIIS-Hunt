@@ -8,6 +8,18 @@ Sources (links and how each was checked: [SOURCES.md](SOURCES.md)): **MS** = Mic
 IOC CSV (2026-12-10), **A** = Acronis TRU (2026-12-10), **K** = Kaseya, **AW** = Arctic Wolf,
 **TS** = TrustedSec, **SO** = Sophos X-Ops IoC CSV (2026-12-10), **BD** = Bitdefender IoC CSV (2026-12-10), **SR** = SOCRadar (staging-server write-up). FE also cites Sophos, Blackpoint Cyber and other researchers.
 
+## How indicators are classified
+
+1. **Vendor-validated** - IPs, domains, hashes, file/task/registry artifacts and command-line
+   patterns from a first-hand vendor that observed or reproduced the activity. These fill the
+   tables below; every row names its source.
+2. **Community-observed** - behaviour widely reported but not independently validated, used only as
+   low-confidence context. The scanner User-Agents in NEM-HTTP-007 are the clearest example.
+3. **Engineering heuristics** - the behavioural rules (`NEM-HTTP-*`, `NEM-CORR-*`), built from the
+   structure of the observed exploitation rather than from a vendor signature. They look for
+   combinations of request features and never assert successful execution. See
+   [Behavioural detection rules](#behavioural-detection-rules-engineering-heuristics).
+
 ## Network
 
 | Indicator | Type | Context | Source |
@@ -172,6 +184,31 @@ IOC CSV (2026-12-10), **A** = Acronis TRU (2026-12-10), **K** = Kaseya, **AW** =
 IIS may write spaces as `+`, replace Unicode with `?` and drop cookieless segments such as
 `/(X(A))/`; use HTTPERR, proxy and WAF logs as well (FE). Status codes do not show whether an
 attack worked.
+
+## Behavioural detection rules (engineering heuristics)
+
+These rules are **engineering heuristics**, not vendor signatures. Each looks for a *combination* of
+features in a normalized IIS request, never a single generic keyword, and reports an
+**ExploitationAttempt** - never confirmed execution. HTTP status is deliberately not an input (a 200
+does not mean the attempt worked). Regular expressions run under a 2-second budget and fail closed,
+so a crafted request cannot hang the scan. The matched labels are written to the `MatchedIndicators`
+report column.
+
+| Rule | Purpose | Fires when | Severity / Confidence | False-positive notes |
+|---|---|---|---|---|
+| NEM-HTTP-001 | VB.NET compilation injection | A conditional-compilation (`#If`/`#Const`/`#ExternalSource`) or `Shared Sub New` token **plus** >=1 of: Unicode control characters, an ASP.NET compile path (WinSxS, `Temporary ASP.NET Files`, `App_Code`, `default.aspx`, `logon.aspx`), or an evasion structure (traversal, cookieless, double-encoding) | Medium / Moderate | Needs the anchor token and >=2 indicators, so a URL that merely mentions one keyword does not fire |
+| NEM-HTTP-002 | HTTP response manipulation | >=2 distinct server-side response calls (`HttpContext.Current.Response`, `Response.Headers/Write/Flush/End/AddHeader/AppendHeader/Clear`) in one request | Medium / Moderate | A single `Response.Write` in normal app code is ignored; two or more inside a request URL is abnormal |
+| NEM-HTTP-003 | Calculated-output execution check | A response-writing or marker-header context **and** a large arithmetic expression carried in the request (the value is never evaluated) | High / High | A benign URL containing both a response call and multi-digit arithmetic is very unlikely |
+| NEM-HTTP-004 | Cookieless traversal | A cookieless-session element `(X(...))` **plus** encoded/repeated traversal or repeated separators | Medium / Moderate | Cookieless ASP.NET alone does not fire; traversal must be present too |
+| NEM-HTTP-005 | Suspicious ASP.NET target variation | >=3 of: WinSxS, an architecture token (`x86`/`amd64`/`wow64`), an ASP.NET target, repeated separators, or embedded VB source | Medium / Moderate | Requires three independent signals, to keep normal apps quiet |
+| NEM-HTTP-006 | Dynamic response-marker header | A `Response.AddHeader/AppendHeader/Headers` call **and** a custom `X-...` marker header of any value | Medium / Moderate | Matches the behaviour (setting a custom header), not the specific `X-Marker` / `X-NemesIIS` names seen in telemetry, so it is not defeated by renaming them |
+| NEM-HTTP-007 | Community-reported scanner User-Agent | The User-Agent matches `Nemesis-Killworld-Go` or `nemesiis-cve-2026-142748-weaponized` | Info / Low | **Community-observed only.** User-Agents are trivially spoofed; this is context, never attribution. The benign Firefox/Chrome UAs reported alongside do not fire |
+| NEM-CORR-001 | Related exploitation sequence | >=2 suspicious requests from one client IP within the correlation window (default 15 min, `-CorrelationMinutes`) | Medium, or High if the cluster contains a High request | Correlates by IP and time only; overlapping host-process telemetry is noted as timing overlap, not proof of causation. In-process execution can leave no child process |
+
+The behavioural rules are derived from publicly reported NemesIIS behaviour (Field Effect, Huntress,
+Rapid7, TrustedSec and others in [SOURCES.md](SOURCES.md)) but are the project's own detection
+logic, meant to catch variations of the observed attacks rather than a fixed payload. Tune or
+disable an individual rule if a specific application trips it.
 
 ## Event IDs
 

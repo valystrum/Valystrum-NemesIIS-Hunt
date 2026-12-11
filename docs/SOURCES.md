@@ -4,7 +4,7 @@ This page lists every source behind the indicators and checks in this repository
 one is used, and the rules for trusting it. Nothing here was taken from memory or from a
 single summary: each page or file was downloaded and compared with the script.
 
-**Last verified: 2026-12-11** (version 1.3.0, no indicator changes since 1.1.6; Sophos CSV rows added after 2026-12-10, Field Effect update 8 and SOCRadar added; MSRC revision 2.1, the CISA KEV entry and the CVE-2026-145705 and CVE-2026-105519 data rechecked; Bitdefender and Rapid7 checked earlier the same day). Indicators change quickly. Check the vendor
+**Last verified: 2026-12-11** (version 1.3.0, no indicator changes since 1.1.6; Sophos CSV rows added after 2026-12-10, Field Effect update 8 and SOCRadar added; MSRC revision 2.1, the CISA KEV entry and the CVE-2026-145705 and CVE-2026-105519 data rechecked; Bitdefender and Rapid7 checked earlier the same day). The unreleased detection-engineering upgrade (behavioural `NEM-HTTP-*` rules, `NEM-CORR-001` correlation, offline log analysis, structured/redacted reporting and per-source coverage states) adds detection logic and two community-observed scanner User-Agents, but no new vendor-validated indicators. Indicators change quickly. Check the vendor
 pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add them.
 
 ## Trust rules
@@ -20,6 +20,12 @@ pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add
    short-lived, and domains of researchers or legitimate services (for example `watchtowr.com`
    is in Huntress's CSV, but it would only cause false positives).
 5. **Disagreements stay visible.** They are listed below, not smoothed over.
+6. **Behaviour heuristics are labelled as such.** The `NEM-HTTP-*` and `NEM-CORR-001` rules are the
+   project's own detection logic, built from publicly reported behaviour, not vendor signatures.
+   They report an exploitation *attempt*, never confirmed compromise. Where a rule leans on a
+   community-observed, unvalidated artifact (the scanner User-Agents), it runs at **Info / Low
+   confidence** and is never used for attribution. Rule purposes, limits and false positives are in
+   [IOCS.md](IOCS.md#behavioural-detection-rules-engineering-heuristics).
 
 ## Primary source
 
@@ -95,9 +101,10 @@ pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add
 - **Bitdefender:** the advisory was read in full. Its two hunting-query files were not read. Left out on purpose: the `38.33.137.0/24` range (the script matches single addresses), MD5 hashes, the in-memory `Travel.dll`, and the generic file names `updater.exe` and `client.exe` (new executables in `C:\Users\Public` are already reported as Medium).
 - **Not read:** GreyNoise (its live tracker is dynamic) and the Huntress Sigma and YARA gists. Where a vendor only cites them, the script does too.
 - **Left out of the Sophos CSV on purpose:** SHA-1 hashes (the script matches SHA-256 only), domains and URLs on shared services (pastebin, catbox, filebin, GitHub raw, workers.dev, lhr.life, pinggy, nip.io, sslip.io, webhook.site) or that may be compromised legitimate sites, `169.254.169.254` (a cloud metadata address), and the rows with no note (`149.104.111.71` and `59.96.60.100` are already listed from other vendors, `149.104.111.81` is not marked as telemetry). The output-file markers in the Sophos blog table were read in the original text on 2026-12-11; the script already covered all of them except `nem_<8 hex>.txt`.
-- **Left out on purpose:** the user agents Rapid7 added on 2026-12-11 (`NemesIIS-PoC`, `Nemesiis-cve-2026-142748-weaponized`, `NemesIIS-Killworld-Go/1.0`, `NemesIIS-Key-Go/1.0`; names of public PoC tools that attackers can change), the honeypot addresses in SRA, the scanner addresses in Recon, the
+- **Community-observed scanner User-Agents:** `Nemesis-Killworld-Go` and `nemesiis-cve-2026-142748-weaponized` are matched by rule NEM-HTTP-007 at **Info / Low confidence** as context only (User-Agents are trivially spoofed and are never used for attribution). The other PoC-tool User-Agents Rapid7 added on 2026-12-11 (`NemesIIS-PoC`, `NemesIIS-Key-Go/1.0`) are **left out**: they add nothing the two matched names and the behavioural rules do not already cover.
+- **Left out on purpose:** the honeypot addresses in SRA, the scanner addresses in Recon, the
   extra source addresses in ThreatDefence that no other vendor repeats, and the response
-  headers and user agents of public PoCs (they are not in IIS logs and attackers change them).
+  headers of public PoCs (they are not in IIS logs and attackers change them).
 
 ## Limits you should know about
 

@@ -5,7 +5,7 @@ remote code execution vulnerability in classic ASP.NET on the .NET Framework, re
 
 The script checks a Windows IIS server for signs of exploitation, persistence, data exfiltration
 and stolen ASP.NET machine keys, using indicators published by Field Effect, Rapid7, Huntress, Sophos, Acronis, Bitdefender and others
-(December 9–11, 2026; the full list is in [docs/SOURCES.md](docs/SOURCES.md)). It changes nothing on the server. Its only output is a CSV report.
+(December 9–11, 2026; the full list is in [docs/SOURCES.md](docs/SOURCES.md)). It changes nothing on the server. Its only output is a CSV report (and, with `-Json`, a JSON report beside it).
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -50,10 +50,10 @@ machine keys.** Patch, then hunt.
 | 3 | Persistence | `WinComponent` / `WinUpdate` / `WinWatchdog` / `MicrosoftEdgeUpdateTask<hex>` tasks, Run keys (incl. app pool hives), Startup folders, new accounts (`svc_iis*`), Defender exclusions, Defender detections since `-Since` |
 | 4 | Dropped files | `winsvc.exe`, `svc.exe`, `gp.exe`, `p.ps1`, `s.b64`, `o_xxxxxx.txt`, … in Temp, ProgramData, `C:\Users\Public` |
 | 5 | Web shells | `w<8 hex>.aspx`, `_vti_<6 hex>.aspx`, `svc_<6>.aspx`, `zz_probe.txt`, new/changed web files containing command-execution code, in every IIS site path; new native IIS modules |
-| 6 | IIS / HTTPERR logs | Attacker IPs, Unicode quotes in decoded, encoded and `?` form, WinSxS `default.aspx`, `...` segments, very long URLs, VB source in the URL, cookieless-session URLs |
+| 6 | IIS / HTTPERR logs | One structured streaming pass over each W3C and HTTPERR log: attacker IPs, Unicode quotes in decoded/encoded/`?` form, WinSxS `default.aspx`, `...` segments, long URLs, VB source and cookieless URLs, plus the behavioural `NEM-HTTP-*` rules. Can run offline over collected logs with `-LogPath` |
 | 7 | Event logs | Commands spawned by `w3wp.exe` and by compilers (4688, Sysmon), PowerShell script blocks (4104), file audit (4663) |
 | 8 | Live state | Children of `w3wp.exe`, the `System.Web` build each worker has loaded, odd modules in `w3wp.exe`, connections to IoC IPs, DNS cache, hosts file |
-| 9 | Exfiltration & stolen keys | Key dump files, harvesting commands, machine keys to rotate, ViewState forgery (1316), data returned to attacker IPs, staged files, outbound connections, BITS, exploit code left in `Temporary ASP.NET Files`, compatibility overrides that disable the fix |
+| 9 | Exfiltration & stolen keys | Key dump files, harvesting commands, machine keys to rotate, ViewState forgery (1316), data returned to attacker IPs, staged files, outbound connections, BITS, exploit code left in `Temporary ASP.NET Files`, compatibility overrides that disable the fix; related suspicious requests correlated into sequences (`NEM-CORR-001`) |
 
 The full indicator list is in [docs/IOCS.md](docs/IOCS.md). **Where every indicator comes from, how it was
 checked, and where the sources disagree is in [docs/SOURCES.md](docs/SOURCES.md).**
@@ -80,14 +80,26 @@ Options:
 ```powershell
 # Hunt from an earlier date and write the report to C:\IR
 .\src\Valystrum-NemesIIS-Hunt.ps1 -Since '2026-12-01' -OutDir C:\IR
+
+# Analyse logs collected from another server, on a workstation without IIS (also writes JSON)
+.\src\Valystrum-NemesIIS-Hunt.ps1 -LogPath C:\Collected\web01-logs -OnlyIisLogs -Json -OutDir C:\IR
 ```
+
+Offline mode (`-LogPath` with `-OnlyIisLogs`) runs the same parser, normalization and `NEM-HTTP-*`
+rules over collected W3C and HTTPERR logs, performs no host inspection and makes no network
+connections. Paths are traversed with bounded depth, reparse points are skipped and network/remote
+paths are flagged.
 
 | Parameter | Default | Meaning |
 |---|---|---|
 | `-Since` | `2026-12-08` | Start of the hunt window |
-| `-OutDir` | current folder | Where the CSV report is written |
+| `-OutDir` | current folder | Where the CSV (and optional JSON) report is written |
 | `-ExitCode` | off | Set the exit code for RMM tools (see below) |
 | `-PrivateIocFile` | none | Local JSON file with your own SHA-256 indicators, `{"sha256": ["<64 hex>", ...]}` |
+| `-CorrelationMinutes` | `15` | Window for grouping related suspicious requests from one IP (NEM-CORR-001) |
+| `-Json` | off | Also write a JSON report next to the CSV |
+| `-LogPath` | none | One or more folders of previously collected IIS/HTTPERR logs to analyse (offline; IIS not required) |
+| `-OnlyIisLogs` | off | Run only the log-detection engine; skip all host inspection |
 
 To run it on several servers:
 
@@ -99,8 +111,17 @@ Invoke-Command -ComputerName $servers -FilePath .\src\Valystrum-NemesIIS-Hunt.ps
 ## Output
 
 Findings are printed in colour and saved to
-`Valystrum-NemesIIS-Hunt_<SERVER>_<yyyyMMdd-HHmmss>.csv` with the columns
-`Severity, Check, Detail, Host, Tool, EvidenceType, Confidence, RuleId`. The first five are unchanged for existing consumers; `EvidenceType` separates exposure from an exploitation attempt from post-exploitation activity, and `Confidence` (Low/Moderate/High) rates the strength of the evidence, not the probability of compromise.
+`Valystrum-NemesIIS-Hunt_<SERVER>_<yyyyMMdd-HHmmss>.csv`. The first five columns
+(`Severity, Check, Detail, Host, Tool`) are unchanged for existing consumers; after them come
+`EvidenceType, Confidence, RuleId, TimestampUTC, SourceFile, SourceLineNumber, SourceIP, HttpMethod,
+HttpStatus, MatchedIndicators, CorrelationId, RecommendedAction`. `EvidenceType` separates exposure
+from an exploitation attempt from post-exploitation activity, and `Confidence` (Low/Moderate/High)
+rates the strength of the evidence, not the probability of compromise. `-Json` writes the same rows
+as a `.json` file beside the CSV. The detail and matched-indicator fields are **redacted on export**
+(machine keys, passwords, tokens, cookies, ViewState become a short hash reference), while the
+console keeps the operator's raw view; the CSV formula-injection guard still applies. The rule
+behind each `NEM-*` finding is documented in
+[docs/IOCS.md](docs/IOCS.md#behavioural-detection-rules-engineering-heuristics).
 
 | Severity | Meaning | Action |
 |---|---|---|
@@ -108,7 +129,7 @@ Findings are printed in colour and saved to
 | **Medium** | Suspicious, not a known indicator | Review manually |
 | **Info** | Context (versions, folders scanned, keys present) | None |
 
-Patch and configuration findings (a missing update, an old `System.Web.dll` in a running `w3wp.exe`, a compatibility override) are shown as High or Medium in the CSV but counted as **Exposure** in the summary: they mean the server is vulnerable, not that it was attacked. The "compromised" message needs a real indicator. The summary also lists coverage gaps (not elevated, no 4688 events, no Sysmon log, no IIS logs read).
+Patch and configuration findings (a missing update, an old `System.Web.dll` in a running `w3wp.exe`, a compatibility override) are shown as High or Medium in the CSV but counted as **Exposure** in the summary: they mean the server is vulnerable, not that it was attacked. The "compromised" message needs a real indicator. A telemetry-coverage section reports, for each evidence source (IIS W3C and HTTPERR logs, 4688/Sysmon/4104/4663 events, Defender history, Temporary ASP.NET Files, IIS config and registry), one of six states - Not configured, Not available, Access denied, Read failed, No relevant events, or Successfully inspected - so a source with zero matching events is distinguished from one that could not be read. Sources that could not be inspected are summarised as coverage gaps.
 
 ### Private indicators
 
@@ -157,6 +178,13 @@ The report never contains secret values, only which kind of secret was found and
 - File-name matches such as `install.ps1` are reported by name alone. A validly signed installer (for example Lenovo's) can match: check the signature and the content before acting.
 - Memory-only implants (for example a module injected into `w3wp.exe`) leave little for a script to
   find. The loaded-module and `Temporary ASP.NET Files` checks are best-effort.
+- Coverage states are classified from Windows error text, which is English-matched: on a localised
+  Windows a denied event-log read may show as `Read failed` rather than `Access denied`. The failure
+  is still recorded, never hidden. In `-OnlyIisLogs` mode the host sources are reported as
+  `Not available` by design, so exit code 3 (coverage gaps) is expected there.
+- Behavioural `NEM-HTTP-*` and `NEM-CORR-001` findings are engineering heuristics, not vendor
+  signatures: they flag an exploitation *attempt* for review, not a confirmed compromise. Tune or
+  disable a rule if a specific application trips it.
 
 ## Repository layout
 
