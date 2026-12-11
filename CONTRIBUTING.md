@@ -33,6 +33,7 @@ of this project. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 - Use the existing helpers: `Add-Finding` (severity `High` = published IoC, `Medium` = suspicious,
   `Info` = context), `Get-Evt` (safe event-log reads) and `Get-EvtData` (event fields by name).
+- A check that says the server is exposed (a missing update, a setting that can disable the fix) rather than attacked belongs in `$ExposureChecks` at the top of the script, so the summary does not call it a compromise. Add its check name there; a test confirms every listed name exists.
 - Keep the cost reasonable on large servers: filter by `$Since` before reading file contents.
 - Explain in the PR what evidence the check needs (for example "Sysmon event 3 must be enabled").
 

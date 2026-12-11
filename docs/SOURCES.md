@@ -106,6 +106,7 @@ pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add
   Arctic Wolf. It was not reproduced on a lab server.
 - The loaded-module, Temporary ASP.NET Files and IIS-module checks are best-effort. They can
   only find what still exists, and a memory-only implant leaves nothing for them to see.
+- Defender detection history and the private IOC file are the user's own data, not sources. Detections are reported without matching threat names.
 - A clean report is not proof of a clean server. See the Limitations section of the
   [README](../README.md).
 

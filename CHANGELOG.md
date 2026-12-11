@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+- Docs: the README now lists the sources, the CVE-2026-105519 patch check and the two related IIS bugs, and adds limitations for Defender history and name-only file matches. CONTRIBUTING explains `$ExposureChecks`.
+
 ## [1.3.0] - 2026-12-11
 
 ### Added

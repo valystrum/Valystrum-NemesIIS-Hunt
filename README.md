@@ -4,8 +4,8 @@ Read-only PowerShell hunt script for **CVE-2026-142748 ("NemesIIS")**, the pre-a
 remote code execution vulnerability in classic ASP.NET on the .NET Framework, reachable through IIS.
 
 The script checks a Windows IIS server for signs of exploitation, persistence, data exfiltration
-and stolen ASP.NET machine keys, using indicators published by Field Effect, Rapid7 and Tenable
-(December 9–10, 2026). It changes nothing on the server. Its only output is a CSV report.
+and stolen ASP.NET machine keys, using indicators published by Field Effect, Rapid7, Huntress, Sophos, Acronis, Bitdefender and others
+(December 9–11, 2026; the full list is in [docs/SOURCES.md](docs/SOURCES.md)). It changes nothing on the server. Its only output is a CSV report.
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -34,11 +34,18 @@ attempted ransomware.
 **Patching does not remove an attacker who is already in, and does not invalidate stolen
 machine keys.** Patch, then hunt.
 
+### Related IIS bugs from the same patch cycle
+
+| CVE | What | Fix | Status (MSRC) | What the script does |
+|---|---|---|---|---|
+| CVE-2026-105519 | IIS path-equivalence bypass of access rules; needs ASP.NET Forms authentication with path-based rules | Separate out-of-band Windows update, December 10 | Exploited | Compares the Windows revision with the fixed one and reports Medium if it is lower |
+| CVE-2026-145705 ("IIS2Bleed") | HTTP.sys memory read over HTTP/2 or HTTP/3 that can leak `web.config`, including an explicit machine key | December Windows cumulative update (also in the December 10 update) | Not exploited; a public proof of concept exists for the leak | Says so in the patch step. No detections: no vendor has published indicators |
+
 ## What it checks
 
 | Step | Area | Examples |
 |---|---|---|
-| 1 | Patch status | `System.Web.dll` build against Microsoft's fixed builds, fix KBs, pending restart, Windows Server 2012 (no fix) |
+| 1 | Patch status | `System.Web.dll` build against Microsoft's fixed builds, fix KBs, pending restart, Windows Server 2012 (no fix), Windows revision against the CVE-2026-105519 fix |
 | 2 | Windows services | New services (7045/4697), services running from Temp/ProgramData, fake `svchost.exe`, unsigned binaries, hash matches |
 | 3 | Persistence | `WinComponent` / `WinUpdate` / `WinWatchdog` / `MicrosoftEdgeUpdateTask<hex>` tasks, Run keys (incl. app pool hives), Startup folders, new accounts (`svc_iis*`), Defender exclusions, Defender detections since `-Since` |
 | 4 | Dropped files | `winsvc.exe`, `svc.exe`, `gp.exe`, `p.ps1`, `s.b64`, `o_xxxxxx.txt`, … in Temp, ProgramData, `C:\Users\Public` |
@@ -146,6 +153,8 @@ The report never contains secret values, only which kind of secret was found and
   block at the top of the script.
 - Fixed builds and KBs come from Microsoft's MSRC update guide. Windows Server 2012 / 2012 R2 have
   no fix; the script reports them as unpatchable.
+- Defender detection history is only as complete as Defender's own retention, and it needs the Defender cmdlets (and an elevated session for the full list). Any detection since `-Since` is reported as Medium, whether or not it relates to NemesIIS.
+- File-name matches such as `install.ps1` are reported by name alone. A validly signed installer (for example Lenovo's) can match: check the signature and the content before acting.
 - Memory-only implants (for example a module injected into `w3wp.exe`) leave little for a script to
   find. The loaded-module and `Temporary ASP.NET Files` checks are best-effort.
 
