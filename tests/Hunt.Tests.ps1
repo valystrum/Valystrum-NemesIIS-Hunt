@@ -190,6 +190,31 @@ Describe 'Log and command patterns added in 1.1.0' {
     }
 }
 
+Describe 'Field Effect update 8 checks' {
+    BeforeAll {
+        $m = [regex]::Match($Source, "'VB conditional compile in the URL \(single vendor\)'\s*=\s*@\{ Sev = '(?<sev>\w+)'; Rx = '(?<rx>[^']+)' \}")
+        $script:CondSev = $m.Groups['sev'].Value
+        $script:CondRx = $m.Groups['rx'].Value
+    }
+    It 'reports the conditional-compile log pattern as Medium (one vendor)' {
+        $CondSev | Should -Be 'Medium'
+    }
+    It 'flags <Line>' -ForEach @(
+        @{ Line = 'GET /WinSxS/x/default.aspx/#If+P=0 500' }
+        @{ Line = 'GET /a/#Const+P=1/b 200' }
+        @{ Line = 'GET /a/%23If%20P=0/b 200' }
+    ) {
+        $Line | Should -Match $CondRx
+    }
+    It 'does not flag an ordinary request' {
+        'GET /index.aspx?If=P 200' | Should -Not -Match $CondRx
+        'GET /a/#If+P=2 200' | Should -Not -Match $CondRx
+    }
+    It 'checks for the default_jsbg.ashx path in the web root' {
+        $Source | Should -Match 'inetpub\\wwwroot\\default_jsbg\.ashx'
+    }
+}
+
 Describe 'Step 9 IIS log analysis' {
     BeforeAll {
         $script:LogDir = Join-Path ([IO.Path]::GetTempPath()) ("vnh-" + [guid]::NewGuid())
