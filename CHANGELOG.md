@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-12
+
+### Added
+- Arctic Wolf is now a first-hand source (its report was read in full on 2026-12-12; on 2026-12-11 it could not be read).
+  - 3 IPs: two exploit sources that sent PowerShell-downloader requests (`211.167.38.218`, `211.167.38.226`) and the TdAgent stage 1 host `130.94.37.220`.
+  - 5 SHA-256: the TdAgent backdoor `nw2.exe`, two PowerShell loaders, a test beacon and a file it drops in Temp.
+  - The TdAgent backdoor on the host: scheduled tasks `WinNetCacheSvc` and `WinNetCacheSvcBoot` and Run value `WinNetCacheSvc` (High); `nwt.exe` in Temp, `C:\Windows\Temp`, `C:\ProgramData` and `C:\Users\Public`; `tdup_trace.log` and `.X<6 hex>-u` files in Temp; `nw2.exe`, `nwt.exe` and `7d7f94ffc8.ps1` in command lines.
+  - Web shells `resp1a2b3.aspx` and `nms_k7p.aspx` by exact name (High), as files in a web root and as requests in the IIS log. `ant.aspx` is Medium: Arctic Wolf calls it a reported shell, and the name is short.
+  - IIS log checks: the probe paths `nemesiis-probe.aspx`, `NonexistantProbe.aspx.js`, `Probe.ashx` and `iisstart.htm.js` (Medium), and the public PoC markers `X-VulTriggered` and `hackedhacked` in the URL (High).
+  - `NEM-HTTP-008` reads the `X-VulTriggered`, `X-Proof`, `X-Whoami` and `X-Out` headers when a site logs them. `X-Rid` is left out: applications use that name for request ids.
+  - Files ending `.sorry` or `.tmpab` (ransomware in a second-wave case) count like Weaxor's `.wxx` (`NEM-RANSOM-001`).
+
+### Changed
+- IIS log checks, after a community log query was compared with the script and with Arctic Wolf's detection notes:
+  - VB source in the URL also matches any `HttpContext.Current` and a bare `__ctrl`.
+  - The VB directive check matches `#If`, `#Const`, `#End If` and `#ExternalSource` (also as `%23`), not only `#If P=0` and `#Const P=1`. It stays Medium.
+  - The `/:",1)` prefix also matches a VB type suffix on the number, such as `,1S)`.
+  - The WinSxS check matches any `.aspx`, `.ashx` or `.asmx` page under `WinSxS`, and any path with `aspnet_webadmin`.
+  - A `...` segment followed by a backslash (`\` or `%5c`) counts like one followed by `/`.
+
 ## [2.3.0] - 2026-12-12
 
 ### Added

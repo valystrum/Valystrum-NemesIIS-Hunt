@@ -36,7 +36,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   2.3.0
+    Version:   2.3.1
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -61,7 +61,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ScriptStart = Get-Date
-$ScriptVersion = '2.3.0'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
+$ScriptVersion = '2.3.1'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
 $script:SuspiciousRequests = New-Object System.Collections.Generic.List[object]
 $script:HostProcessSignals = New-Object System.Collections.Generic.List[object]
 
@@ -143,7 +143,10 @@ $IocIPs = @(
     # Elastic Security Labs (first-hand telemetry, 2026-12-10): payload hosts; 149.104.111.81 also listed by Kaseya
     '186.240.199.73','69.48.229.90','149.104.111.81',
     # Acronis TRU "48 hours in" (2026-12-10): exploit source, nms stealer C2, netsrv miner hosts, WDSEnum C2
-    '179.43.140.215','172.245.80.44','141.95.72.59','15.235.234.199','38.76.210.37'
+    '179.43.140.215','172.245.80.44','141.95.72.59','15.235.234.199','38.76.210.37',
+    # Arctic Wolf (first-hand telemetry, 2026-12-09/11): two exploit sources that sent PowerShell-downloader requests,
+    # the TdAgent stage 1 host
+    '211.167.38.218','211.167.38.226','130.94.37.220'
 )
 # END GENERATED IOC IPs
 # BEGIN GENERATED IOC Domains (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
@@ -257,6 +260,12 @@ $IocHashes = @{
     'f83560719a0054cb9911811372d0fcb2d8b3704d30c5503cd0aeeccda3dc6b4b' = 'dropped driver (Acronis TRU)'
     'd2fcf28897ddc2137141d838b734664ff7592e03fcd467a433a51cb4976b4fb1' = 'wx.exe miner in C:\ProgramData\b (Acronis TRU)'
     '27b17a1ebe7ce651ece0cb3a4992c8e696e0d83703613adb97f9b1446bd65768' = 'grs.exe, run as grs.exe -cmd (Cynet)'
+    # Arctic Wolf (2026-12-11): TdAgent backdoor, its PowerShell loaders and a file it drops in Temp
+    '241e5259ce7f12e1b92d8cd6c60496ddd027bbb089955830415a561a1bb1119f' = 'nw2.exe, the TdAgent backdoor (Arctic Wolf)'
+    '358484b3cd2d1c737197a8ece8b174d0c4a981154a95dc81aaead02e50c0a5c3' = 'stage1.txt, the TdAgent PowerShell loader (Arctic Wolf)'
+    'a7ec1c094397b6c44e12d282254efd2c9e887cc3152a6ff22fd26c252db9b98c' = 'x_fa37eeab7b.txt, a TdAgent loader variant (Arctic Wolf)'
+    '405b5839743f27d94390017b9c049eb370338f44cf4dc170a717a2d7d5aaa306' = 'xt.txt, a TdAgent test beacon (Arctic Wolf)'
+    '9546cd1caad69b97165ff260f7b779deb39a2834f73bf689e197c4a5b9a2ba85' = '.X19841f-u, a file TdAgent drops in Temp (Arctic Wolf)'
 }
 # END GENERATED IOC Hashes
 # December 8, 2026 .NET Framework fixes, from Microsoft's MSRC update guide (CVE-2026-142748, revision 2.1).
@@ -498,7 +507,9 @@ $CmdRegex = @(
     # Acronis TRU, Kaseya, Sophos: the nms / nc.ps1 cloud-credential stealer (output parts, C2 variable, build tag, loader)
     'nemesis_part_', 'NEM_C2', 'nms-6f2a91c4', 'nemesis_collect', 'ps_7194d050',
     # Tool markers: NMSXMARK (Kaseya), __NEM_ (Huntress), __NO_WEBCONFIG__ (Elastic)
-    'NMSXMARK', '__NEM_', '__NO_WEBCONFIG__'
+    'NMSXMARK', '__NEM_', '__NO_WEBCONFIG__',
+    # Arctic Wolf: the TdAgent loader downloads nw2.exe and saves it as nwt.exe; the second-wave ransomware script
+    'nw2\.exe', 'nwt\.exe', '7d7f94ffc8\.ps1'
 ) -join '|'
 # Machine-key theft (Field Effect, Rapid7, Huntress): file search, registry, appcmd / aspnet_regiis, in-process reflection,
 # WebConfigurationManager.GetSection("system.web/machineKey") (Huntress)
@@ -511,7 +522,8 @@ $MachineKeyRx = 'AutoGenKey|c:"?machineKey|findstr.{0,400}machineKey|appcmd(\.ex
 # The same characters as mojibake: their UTF-8 bytes read as Windows-1252, as a log pipeline can leave them (OffSeq).
 $MojibakeQuotes   = @((-join [char[]](0xE2, 0x20AC, 0x153)), (-join [char[]](0xE2, 0x20AC, 0x9D)), (-join [char[]](0xEF, 0xBC, 0x201A)))
 $MojibakeLineSeps = @((-join [char[]](0xE2, 0x20AC, 0xA8)), (-join [char[]](0xE2, 0x20AC, 0xA9)), (-join [char[]](0xC2, 0x2026)))
-$QuoteRx = '(?<=\s)/[^\s?]*(?:%e2%80%9[cd]|%ef%bc%82|%e2%80%a[89]|%c2%85|%u(?:201[cd]|ff02|202[89]|0085)|' + ((@($MojibakeQuotes) + @($MojibakeLineSeps) | ForEach-Object { [regex]::Escape($_) }) -join '|') + '|[' + (([char[]](0x201C, 0x201D, 0xFF02, 0x2028, 0x2029, 0x85)) -join '') + '])|\s/:\S{0,3},1\)'
+# The /:",1) prefix also comes with a VB type suffix on the number (,1S) or ,12L)), as a community IIS-log query shows.
+$QuoteRx = '(?<=\s)/[^\s?]*(?:%e2%80%9[cd]|%ef%bc%82|%e2%80%a[89]|%c2%85|%u(?:201[cd]|ff02|202[89]|0085)|' + ((@($MojibakeQuotes) + @($MojibakeLineSeps) | ForEach-Object { [regex]::Escape($_) }) -join '|') + '|[' + (([char[]](0x201C, 0x201D, 0xFF02, 0x2028, 0x2029, 0x85)) -join '') + '])|\s/:\S{0,3},\d+(?:U?[SIL]|[%&])?\)'
 $CmdRegex = "$CmdRegex|$MachineKeyRx|$IpRegex|$DomainRegex"
 $SelfRx = 'NemesIIS-Hunt|Hunt-NemesIIS'   # this script's own file name; never report it
 # IoC test for command and script text. The tool's own name is taken out first: its name contains "NemesIIS", so the
@@ -612,17 +624,23 @@ function Test-LeadingDotDotError([string]$Message) { $Message -match 'Cannot use
 function Test-SqlRiskyOption([string]$Text) {
     $Text -match "'(xp_cmdshell|Ole Automation Procedures|clr enabled|external scripts enabled)'\s+changed from 0 to 1"
 }
-# File names dropped in Temp folders (section 4). n<12 hex>.txt: write-probe leftovers in the 360 cases.
-$TempNameRegex = '^(o_[A-Za-z0-9]{6}\.txt|KB\d+\.tmp|s\.b64|p\.ps1|svc\.exe|svchost\.exe|gp\.exe|iis2\.exe|nm-helper\.exe|winsvc\.exe|cve\.exe|nw\.exe|install\.ps1|zz_probe\.txt|nmx_[0-9a-fA-F]{8}\.txt|nem_[0-9a-fA-F]{8}\.txt|n[0-9a-fA-F]{12}\.txt|nem_probe\.txt|nn\.txt|nms\d{4,}\.txt|client_console\.exe|PotatoRun\.exe(\.b64)?|WebGrease\.Ext\.dll|hdbnljaf.*|o|e|WINMM\.dll|zoom\.exe|config_oegzvp\.tmp|avkiller.*\.zip|a\.zip|b\.bat|b\.dat|netsrv\.exe|netsvc\.exe|m15\.dll|install-1\.bat|nemesis_part_\d+\.txt|nemesis_collect\.ps1|ps_7194d050\.dat)$'
+# File names dropped in Temp folders (section 4). n<12 hex>.txt: write-probe leftovers in the 360 cases. nwt.exe,
+# tdup_trace.log and .X<6 hex>-u: the TdAgent backdoor (Arctic Wolf).
+$TempNameRegex = '^(o_[A-Za-z0-9]{6}\.txt|KB\d+\.tmp|s\.b64|p\.ps1|svc\.exe|svchost\.exe|gp\.exe|iis2\.exe|nm-helper\.exe|winsvc\.exe|cve\.exe|nw\.exe|install\.ps1|zz_probe\.txt|nmx_[0-9a-fA-F]{8}\.txt|nem_[0-9a-fA-F]{8}\.txt|n[0-9a-fA-F]{12}\.txt|nem_probe\.txt|nn\.txt|nms\d{4,}\.txt|client_console\.exe|PotatoRun\.exe(\.b64)?|WebGrease\.Ext\.dll|hdbnljaf.*|o|e|WINMM\.dll|zoom\.exe|config_oegzvp\.tmp|avkiller.*\.zip|a\.zip|b\.bat|b\.dat|netsrv\.exe|netsvc\.exe|m15\.dll|install-1\.bat|nemesis_part_\d+\.txt|nemesis_collect\.ps1|ps_7194d050\.dat|nwt\.exe|tdup_trace\.log|\.X[0-9a-fA-F]{6}-u)$'
 # Web shell names, for files in web roots and requests in the IIS log: w<8 hex> (Field Effect), _vti_<6 hex> (Huntress, in
 # aspnet_client / system_web / Config / App_Start), svc_<6> (Kaseya), settings_prod_* (Elastic), nxw3b (Cynet),
-# inject_memshell (Kaseya), win_upd (Sophos telemetry).
-$WebShellNames = 'w[0-9a-f]{8}|_vti_[0-9a-f]{6}|svc_[0-9a-z]{6}|settings_prod_[\w.-]+|nxw3b|inject_memshell|win_upd'
+# inject_memshell (Kaseya), win_upd (Sophos telemetry), resp1a2b3 and nms_k7p (Arctic Wolf: ASPX files exploit payloads
+# tried to write; matched by exact name).
+$WebShellNames = 'w[0-9a-f]{8}|_vti_[0-9a-f]{6}|svc_[0-9a-z]{6}|settings_prod_[\w.-]+|nxw3b|inject_memshell|win_upd|resp1a2b3|nms_k7p'
 $WebShellNameRx = "^($WebShellNames)\.aspx$"   # used with -match: case does not matter
+# Arctic Wolf lists ant.aspx in the web root as a reported AntSword-compatible shell: one vendor and a short name, so Medium.
+$ReportedShellNames = 'ant'
+$ReportedShellNameRx = "^($ReportedShellNames)\.aspx$"
 # 360 (Weaxor, a Mallox rebrand): the ransomware runs as System32\svchost.<random>.exe (svchost.Wbrqd.exe in the case 360
-# described) and encrypted files end in .wxx (NEM-RANSOM-001).
+# described) and encrypted files end in .wxx (NEM-RANSOM-001). Arctic Wolf: in a second-wave case the ransomware renamed
+# files to .sorry and .tmpab.
 $script:FakeSvchostRx = '^svchost\.[A-Za-z0-9]{3,12}\.exe$'
-$script:RansomExtRx = '\.wxx$'
+$script:RansomExtRx = '\.(wxx|sorry|tmpab)$'
 # File names that attackers used but that are also common for legitimate installers. On an old or validly signed file
 # the name alone is Medium. Published hashes are checked on the file either way.
 $GenericIocNames = @('install.ps1')
@@ -644,14 +662,17 @@ function Test-FileIoc([string]$Path, [string]$Context) {
     } catch { return }   # unreadable (locked, access denied): the caller's coverage notes cover it
 }
 # Run-key value names that are indicators (Acronis: WinComponent; N-able: WinHealthMonitor under the user Run key;
-# Elastic: WinHost, pointing to C:\ProgramData\WinHost\winhost.exe; Acronis TRU: suFvKXWtWck).
-$RunKeyIocNames = @('WinComponent', 'WinHealthMonitor', 'WinHost', 'suFvKXWtWck')
+# Elastic: WinHost, pointing to C:\ProgramData\WinHost\winhost.exe; Acronis TRU: suFvKXWtWck; Arctic Wolf: WinNetCacheSvc
+# under the user Run key, the TdAgent backdoor).
+$RunKeyIocNames = @('WinComponent', 'WinHealthMonitor', 'WinHost', 'suFvKXWtWck', 'WinNetCacheSvc')
 # Scheduled-task names that are indicators: WinComponent, WinUpdate, WinWatchdog (Field Effect, Acronis TRU),
 # MicrosoftEdgeUpdateTask<4 hex> (Huntress; the real ones end in MachineCore / MachineUA / User...), WinHostUpdate and
 # WinHostBoot (Elastic), ZV7HqjIjz5 and ZV7HqjIjz5Svc (Acronis TRU), npp_<digits> at start-up and npp_<digits>m every
-# five minutes (Lupovis). Elastic's WindowsTask is a plain name other software could use: Medium.
+# five minutes (Lupovis), WinNetCacheSvc every ten minutes and WinNetCacheSvcBoot at start-up (Arctic Wolf, TdAgent).
+# Elastic's WindowsTask is a plain name other software could use: Medium.
 function Get-IocTaskSeverity([string]$Name) {
-    if ($Name -in 'WinComponent', 'WinUpdate', 'WinWatchdog', 'WinHostUpdate', 'WinHostBoot', 'ZV7HqjIjz5', 'ZV7HqjIjz5Svc' -or
+    if ($Name -in 'WinComponent', 'WinUpdate', 'WinWatchdog', 'WinHostUpdate', 'WinHostBoot', 'ZV7HqjIjz5', 'ZV7HqjIjz5Svc',
+        'WinNetCacheSvc', 'WinNetCacheSvcBoot' -or
         $Name -match '^(MicrosoftEdgeUpdateTask[0-9a-f]{4}|npp_\d+m?)$') { 'High' }
     elseif ($Name -eq 'WindowsTask') { 'Medium' }
 }
@@ -815,8 +836,11 @@ $script:LogFieldsSeen = New-Object 'System.Collections.Generic.HashSet[string]' 
 # (IIS 8.5+ enhanced logging, or advanced logging as cs(...) for a request header and sc(...) for a response header).
 # HoneyLabs: X-C runs a command, X-F names a file to read back, X-S: k7d2x triggers the WebGrease.Ext.dll module, X-Implant-Token
 # carries a dropper token, X-NemesIIS marks the reply. X-Token (a public exploit) is left out: applications use that name.
+# Arctic Wolf: X-VulTriggered marks the reply of a key-theft payload, X-Proof, X-Whoami and X-Out carry output. X-Rid (a
+# request id) is left out for the same reason as X-Token.
 $script:ImplantHeaderFields = @('x-cmd', 'cs(x-cmd)', 'x-p', 'cs(x-p)', 'x-marker', 'cs(x-marker)', 'sc(x-marker)', 'x-nt', 'cs(x-nt)', 'sc(x-nt)',
-    'x-c', 'cs(x-c)', 'x-f', 'cs(x-f)', 'x-s', 'cs(x-s)', 'x-implant-token', 'cs(x-implant-token)', 'x-nemesiis', 'sc(x-nemesiis)')
+    'x-c', 'cs(x-c)', 'x-f', 'cs(x-f)', 'x-s', 'cs(x-s)', 'x-implant-token', 'cs(x-implant-token)', 'x-nemesiis', 'sc(x-nemesiis)',
+    'x-vultriggered', 'sc(x-vultriggered)', 'x-proof', 'sc(x-proof)', 'x-whoami', 'sc(x-whoami)', 'x-out', 'sc(x-out)')
 function Get-ImplantHeaderValue($Fields, $Values) {
     foreach ($n in $ImplantHeaderFields) { $x = Get-W3CValue $Fields $Values $n; if ($x) { return $x } }
     ''
@@ -1104,21 +1128,24 @@ function Invoke-NemRules($Record) {
 $script:LogPatterns = [ordered]@{
     'Attacker IP (IoC)'                  = @{ Sev = 'High';   Rx = $IpRegex }
     'Unicode quotes / line separators'   = @{ Sev = 'High';   Rx = $QuoteRx }
-    'WinSxS default.aspx (public PoC)'   = @{ Sev = 'High';   Rx = 'winsxs.*default\.aspx' }
+    'WinSxS or aspnet_webadmin path (public PoC)' = @{ Sev = 'High'; Rx = 'winsxs.*\.as[hmp]x|aspnet_webadmin' }
     'Web shell request'                  = @{ Sev = 'High';   Rx = "/($WebShellNames)\.aspx" }
-    'VB source in the URL'               = @{ Sev = 'High';   Rx = 'Shared(\+|%20|\s)Sub(\+|%20|\s)New|HttpContext\.Current\.Response|Sub(\+|%20)R\(__ctrl|AppContextSwitches|_useLegacyPathHandling' }
-    'VB conditional compile in the URL (single vendor)' = @{ Sev = 'Medium'; Rx = '(#|%23)(If|Const)(\+|%20)P=[01]' }
+    'AntSword shell request ant.aspx (single vendor)' = @{ Sev = 'Medium'; Rx = "/($ReportedShellNames)\.aspx" }
+    'Public PoC marker in the URL'       = @{ Sev = 'High';   Rx = 'x-vultriggered|hackedhacked' }   # Arctic Wolf; the first write-up's marker
+    'Exploit probe path (Arctic Wolf)'   = @{ Sev = 'Medium'; Rx = '/(nemesiis-probe\.aspx|NonexistantProbe\.aspx\.js|Probe\.ashx|iisstart\.htm\.js)' }
+    'VB source in the URL'               = @{ Sev = 'High';   Rx = 'Shared(\+|%20|\s)Sub(\+|%20|\s)New|HttpContext\.Current|__ctrl\b|AppContextSwitches|_useLegacyPathHandling' }
+    'VB conditional compile in the URL' = @{ Sev = 'Medium'; Rx = '(#|%23)(If|Const|End(\+|%20)?If|ExternalSource)(?![a-z])' }
     'Command output read-back o_xxxxxx.txt' = @{ Sev = 'High'; Rx = '/o_[a-z0-9]{6}\.txt' }
     'Command in parameter c'             = @{ Sev = 'Medium'; Rx = '(?<=[\s&])c=(cmd|whoami|powershell|pwsh|certutil|ipconfig|systeminfo|tasklist|netstat|hostname)(\.exe)?(\+|%20|&|\s|$)' }   # HoneyLabs
     'NemesIIS tool user agent'           = @{ Sev = 'Medium'; Rx = 'nemesiis' }
-    '"..." path segment (3+ dots)'       = @{ Sev = 'Medium'; Rx = '(/|%2f)\.{3,}(/|%2f|\s)' }
+    '"..." path segment (3+ dots)'       = @{ Sev = 'Medium'; Rx = '(/|%2f)\.{3,}(/|%2f|\\|%5c|\s)' }
     'URL stem of 250+ characters'        = @{ Sev = 'Medium'; Rx = '(?<=\s)/\S{249,}(?=\s)' }
     'Very long repeated character'       = @{ Sev = 'Medium'; Rx = '([^\s])\1{150,}' }
     'Cookieless session segment (S(..))' = @{ Sev = 'Medium'; Rx = '/\((S|A|F|X)\([^)\s]*\)\)' }
 }
 # Exploit-shape regex used to pull attacker-request lines into the per-IP summary (section 9). Built from the patterns
 # above, so every line it matches also passes the pre-check below.
-$script:ExploitRx = ('Unicode quotes / line separators', 'WinSxS default.aspx (public PoC)', 'Web shell request' | ForEach-Object { $LogPatterns[$_].Rx }) -join '|'
+$script:ExploitRx = ('Unicode quotes / line separators', 'WinSxS or aspnet_webadmin path (public PoC)', 'Web shell request', 'Public PoC marker in the URL' | ForEach-Object { $LogPatterns[$_].Rx }) -join '|'
 
 # Pre-check for the log pass (speed). Building a record and running every rule costs about a millisecond per line, so
 # the pass first asks one cheap question: can ANY check match this line? .Url is tested on the URL fields only and
@@ -1580,6 +1607,8 @@ $fixedPaths = @(
     # Elastic: the WinHost agent. Lupovis: an LSASS dump, the Notepad++ backdoor package, a command-output folder
     "$env:ProgramData\WinHost\agent.exe", "$env:SystemDrive\inetpub\temp\lsass.dmp", "$env:ProgramData\MSAgent\npp.nzp",
     "$env:SystemDrive\tempXLINK",
+    # Arctic Wolf: where the TdAgent loader puts nwt.exe when %TEMP% fails
+    "$env:windir\Temp\nwt.exe", "$env:ProgramData\nwt.exe", "$env:SystemDrive\Users\Public\nwt.exe",
     # Field Effect update 8 (attempted write; not established that it was created)
     "$env:SystemDrive\inetpub\wwwroot\default_jsbg.ashx"
 )
@@ -1608,7 +1637,7 @@ foreach ($sd in "$env:windir\System32", "$env:windir\SysWOW64") {
         Test-FileIoc $f.FullName 'system folder'
     }
 }
-$ransomFiles = New-Object System.Collections.Generic.List[string]   # *.wxx in Temp and web roots, reported after section 5
+$ransomFiles = New-Object System.Collections.Generic.List[string]   # *.wxx, *.sorry, *.tmpab in Temp and web roots, reported after section 5
 foreach ($td in $tempDirs) {
     foreach ($f in Get-ChildItem -LiteralPath $td -Recurse -Depth 2 -File -Force -ErrorAction SilentlyContinue) {
         if ($f.Name -match $RansomExtRx) { $ransomFiles.Add($f.FullName) }
@@ -1681,6 +1710,7 @@ foreach ($r in $webRoots) {
         if ($f.Extension -notin '.aspx', '.ashx', '.asmx', '.asax', '.ascx', '.config', '.dll', '.cshtml') { continue }
         $new = ($f.CreationTime -ge $Since -or $f.LastWriteTime -ge $Since)
         if ($f.Name -match $WebShellNameRx) { Add-Finding 'Web shell name pattern' 'High' "$($f.FullName) (created $($f.CreationTime))"; continue }
+        if ($f.Name -match $ReportedShellNameRx) { Add-Finding 'Web shell name (single vendor)' 'Medium' "$($f.FullName) (created $($f.CreationTime)). Arctic Wolf lists ant.aspx as a reported AntSword-compatible shell." }
         if ($new) {
             $shell = $false
             if ($f.Extension -ne '.config' -and $f.Length -lt 5MB) { try { $shell = Test-IdentityShell ([IO.File]::ReadAllBytes($f.FullName)) } catch { $shell = $false } }
@@ -1898,7 +1928,7 @@ Write-Section '9. Data exfiltration and stolen keys'
 if (-not $OnlyIisLogs) {   # 9a-9f are host inspection; 9g correlation (below) runs in every mode
 
 if ($ransomFiles.Count) {
-    Add-Finding 'Encrypted files (.wxx)' 'High' "$($ransomFiles.Count) file(s) with the Weaxor extension in Temp or web roots, for example $(($ransomFiles | Select-Object -First 3) -join '; ')" -EvidenceType PostExploitationActivity -Confidence High -RuleId 'NEM-RANSOM-001'
+    Add-Finding 'Encrypted files (ransomware extension)' 'High' "$($ransomFiles.Count) file(s) with a ransomware extension (.wxx Weaxor, .sorry or .tmpab) in Temp or web roots, for example $(($ransomFiles | Select-Object -First 3) -join '; ')" -EvidenceType PostExploitationActivity -Confidence High -RuleId 'NEM-RANSOM-001'
 }
 # --- 9a. Attacker output files that contain keys / config / secrets (Rapid7: these were read back by the attacker)
 $KeyRx = 'validationKey|decryptionKey|machineKey|AutoGenKey|connectionString|password|AWS_SECRET_ACCESS_KEY|@@[0-9a-fA-F]{10}:\d+:B@@|NEMESIIS\w*0[0-3]|S-1-5-82-'
