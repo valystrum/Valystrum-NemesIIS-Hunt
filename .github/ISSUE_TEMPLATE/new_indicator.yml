@@ -6,7 +6,7 @@ body:
     id: type
     attributes:
       label: Indicator type
-      options: [IP address, Domain / URL, File hash, File path / name, Command line, IIS log pattern, Event ID, Other]
+      options: [IP address, Domain / URL, File hash, File path / name, Command line, IIS log pattern, User-Agent, HTTP header, Event ID, Other]
     validations:
       required: true
   - type: textarea

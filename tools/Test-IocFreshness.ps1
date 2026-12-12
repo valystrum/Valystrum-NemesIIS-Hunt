@@ -6,6 +6,7 @@
     record that is due is reported as NeedsReview. Nothing is ever removed or marked benign, and records
     that are not Current (Historical, Retired, Disputed, NeedsReview) are left alone.
     malware_hash and behavioral_signature are event-driven and have no interval.
+    A record with an optional expires date (YYYY-MM-DD) is due from that date on, whatever its category.
     -Update writes review_status NeedsReview for the due records back to the catalogue and changes nothing else.
 .PARAMETER Interval
     Overrides per category, for example @{ c2_domain = 48 }. A number is hours, a [timespan] is used as is.
@@ -38,20 +39,26 @@ $nowUtc = if ($Now.Kind -eq 'Local') { $Now.ToUniversalTime() } else { [datetime
 $raw = [IO.File]::ReadAllText($Catalogue)
 $records = @((ConvertFrom-Json $raw) | ForEach-Object { $_ })   # parentheses: 5.1 emits the array as one object
 
-$due = foreach ($r in $records) {
-    if ($r.review_status -ne 'Current' -or -not $intervals.ContainsKey($r.category)) { continue }
-    # PowerShell 7 returns [datetime] for date strings, 5.1 returns the string
-    $d = if ($r.last_verified -is [datetime]) { $r.last_verified } else {
+# PowerShell 7 returns [datetime] for date strings, 5.1 returns the string
+function ConvertTo-UtcDay($Value, [string]$Id, [string]$Field) {
+    $d = if ($Value -is [datetime]) { $Value } else {
         $parsed = [datetime]::MinValue
-        if (-not [datetime]::TryParseExact([string]$r.last_verified, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$parsed)) {
-            throw "$($r.id): last_verified '$($r.last_verified)' is not a YYYY-MM-DD date; run tools/Sync-Iocs.ps1 to validate the catalogue"
+        if (-not [datetime]::TryParseExact([string]$Value, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$parsed)) {
+            throw "${Id}: $Field '$Value' is not a YYYY-MM-DD date; run tools/Sync-Iocs.ps1 to validate the catalogue"
         }
         $parsed
     }
-    $verified = [datetime]::new($d.Year, $d.Month, $d.Day, 0, 0, 0, [DateTimeKind]::Utc)
+    [datetime]::new($d.Year, $d.Month, $d.Day, 0, 0, 0, [DateTimeKind]::Utc)
+}
+
+$due = foreach ($r in $records) {
+    if ($r.review_status -ne 'Current') { continue }
+    $expired = $r.PSObject.Properties['expires'] -and $r.expires -and (ConvertTo-UtcDay $r.expires $r.id 'expires') -le $nowUtc
+    if (-not $expired -and -not $intervals.ContainsKey($r.category)) { continue }
+    $verified = ConvertTo-UtcDay $r.last_verified $r.id 'last_verified'
     $limit = $intervals[$r.category]
-    if ($verified + $limit -lt $nowUtc) {
-        [pscustomobject]@{ Id = $r.id; Value = $r.value; Category = $r.category; LastVerified = $r.last_verified; Age = $nowUtc - $verified; Interval = $limit }
+    if ($expired -or $verified + $limit -lt $nowUtc) {
+        [pscustomobject]@{ Id = $r.id; Value = $r.value; Category = $r.category; LastVerified = $r.last_verified; Age = $nowUtc - $verified; Interval = $limit; Reason = $(if ($expired) { 'expired' } else { 'interval' }) }
     }
 }
 $due = @($due)

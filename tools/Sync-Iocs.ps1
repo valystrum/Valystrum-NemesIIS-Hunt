@@ -22,7 +22,8 @@ if (-not $Catalogue) { $Catalogue = Join-Path $PSScriptRoot '..\data\indicators.
 if (-not $Script) { $Script = Join-Path $PSScriptRoot '..\src\Valystrum-NemesIIS-Hunt.ps1' }
 $Fields = 'id', 'value', 'type', 'cve', 'category', 'source_url', 'source_name', 'first_seen', 'last_verified',
     'confidence', 'attribution', 'review_status', 'description', 'rule_id'
-$Types = 'ipv4', 'domain', 'sha256', 'command_marker', 'registry_value', 'http_header', 'url_path', 'guid'
+$Optional = @('expires')   # YYYY-MM-DD: from that date on Test-IocFreshness reports the record for review (scanner IPs on shared infrastructure)
+$Types = 'ipv4', 'domain', 'sha256', 'command_marker', 'registry_value', 'http_header', 'url_path', 'guid', 'user_agent'
 $Categories = 'exploitation_source', 'payload_c2_ip', 'tunnel_subdomain', 'c2_domain', 'malware_hash', 'behavioral_signature'
 $Confidences = 'High', 'Moderate', 'Low'
 $Statuses = 'Current', 'NeedsReview', 'Historical', 'Disputed', 'Retired'
@@ -58,7 +59,7 @@ function Test-Catalogue($Records, [string]$Raw) {
         if ($r -isnot [pscustomobject]) { $problems.Add("$label is not an object"); continue }
         $names = @($r.PSObject.Properties.Name)
         $missing = @($Fields | Where-Object { $_ -notin $names })
-        $extra = @($names | Where-Object { $_ -notin $Fields })
+        $extra = @($names | Where-Object { $_ -notin $Fields -and $_ -notin $Optional })
         if ($names -contains 'id' -and $r.id) { $label = "$($r.id) (record #$n)" }
         if ($missing) { $problems.Add("${label}: missing field(s): $($missing -join ', ')") }
         if ($extra) { $problems.Add("${label}: unexpected field(s): $($extra -join ', ')") }
@@ -82,6 +83,11 @@ function Test-Catalogue($Records, [string]$Raw) {
         if (-not $first) { $problems.Add("${label}: first_seen '$($f.first_seen)' is not a valid YYYY-MM-DD date") }
         if (-not $last) { $problems.Add("${label}: last_verified '$($f.last_verified)' is not a valid YYYY-MM-DD date") }
         if ($first -and $last -and $last -lt $first) { $problems.Add("${label}: last_verified $($f.last_verified) is before first_seen $($f.first_seen)") }
+        if ($names -contains 'expires') {
+            $exp = ConvertTo-Date (ConvertTo-FieldText $r.expires)
+            if (-not $exp) { $problems.Add("${label}: expires '$($r.expires)' is not a valid YYYY-MM-DD date") }
+            elseif ($first -and $exp -lt $first) { $problems.Add("${label}: expires $($r.expires) is before first_seen $($f.first_seen)") }
+        }
         $uri = $null
         if (-not ([uri]::TryCreate($f.source_url, [UriKind]::Absolute, [ref]$uri) -and $uri.Scheme -eq 'https' -and $uri.Host)) { $problems.Add("${label}: source_url '$($f.source_url)' is not an absolute https URL") }
         # Text that ends up in the ASCII-only script must be one printable ASCII line
