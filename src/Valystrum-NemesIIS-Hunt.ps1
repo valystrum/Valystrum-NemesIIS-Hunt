@@ -71,6 +71,7 @@ if (-not $isAdmin) { Write-Warning 'Not running elevated: Security log, other us
 if (-not [Environment]::Is64BitProcess -and [Environment]::Is64BitOperatingSystem) { Write-Warning '32-bit PowerShell: System32 paths are redirected. Re-run in 64-bit PowerShell.' }
 
 # ----------------------------------------------------------------- IoCs (refanged)
+# BEGIN GENERATED IOC IPs (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
 $IocIPs = @(
     # Rapid7: exploitation source IPs
     '38.107.226.234','23.166.88.228','68.168.29.23','67.220.7.79','23.166.88.28','38.114.120.119',
@@ -116,14 +117,22 @@ $IocIPs = @(
     '170.39.193.185','176.52.129.69','111.93.127.58','120.29.5.1','189.172.26.35','181.193.33.234',
     '64.89.161.7',
     # SOCRadar: staging and payload server it examined
-    '198.211.100.122'
+    '198.211.100.122',
+    # N-able MDR (first-hand, 2026-12-09/10): two exploitation sources and a repeated-connection target of the Python implant
+    '64.176.59.221','23.94.252.94','68.164.5.179'
 )
+# END GENERATED IOC IPs
+# BEGIN GENERATED IOC Domains (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
 $IocDomains = @(
     '179.43.175.22.nip.io','filebin.net','td-pool-01.f1push-eino.workers.dev','gulf.moneroocean.stream',
     'moneroocean.stream','888317.xyz','kaquanhao.oss-cn-hongkong.aliyuncs.com','c05.45-39-198-18.sslip.io',
     'un.info.np','pub-9156483da38d45109355f96a7ae12cc1.r2.dev',
-    'webcast-lou-operating-fellowship.trycloudflare.com','friend-longest-interested-clients.trycloudflare.com'
+    'webcast-lou-operating-fellowship.trycloudflare.com','friend-longest-interested-clients.trycloudflare.com',
+    # N-able MDR (first-hand, 2026-12-10): host the embedded Python implant connects to
+    'proxy2.plexmex1bcd.tech'
 )
+# END GENERATED IOC Domains
+# BEGIN GENERATED IOC Hashes (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
 $IocHashes = @{
     '49802358d111c1e28a9919f50cc3e42f146381ec27bf3135c32035866ff3f377' = 'Wmdrb - Cobalt Strike loader (Rapid7)'
     '92e0ef107b8f1091b57d552075417d246cb2ece5abef48c85da58d63c4bb7bbd' = 'Variant D loader script (Field Effect)'
@@ -178,7 +187,11 @@ $IocHashes = @{
     '5291c6505d50e3d5797084929f250adddcc36f926bbe1bcf56af46c3bdae513c' = 'mrsx.exe named pipe impersonation tool (SOCRadar)'
     '32265dba6092b3a07215cf747b4b74b5102c71121dbc517b536d1c8a2dc6e067' = 'd.exe named pipe impersonation tool (SOCRadar)'
     'feddb10673b1a06b53de61fd871c66f13b199244ad3a58686a4d834674837838' = 'payload.ps1 web shell dropper (SOCRadar)'
+    # N-able MDR (first-hand, 2026-12-09)
+    '4f14d3ba90654680292653715e6ce5995b5f5cc7a66a9c7520b3be39ffe5c918' = 'svhost.exe loader (N-able)'
+    'b4e7a8e32430b0b23844318ee88e34e5a7c2faa1cb632852d1fb4556fe3ae5c7' = 'unpacked RAT, bots/register-poll-result C2 (N-able)'
 }
+# END GENERATED IOC Hashes
 # December 8, 2026 .NET Framework fixes, from Microsoft's MSRC update guide (CVE-2026-142748, revision 2.1).
 # Windows Server 2012 / 2012 R2 have no row: Microsoft lists no fix for them.
 $FixKBs = @{
