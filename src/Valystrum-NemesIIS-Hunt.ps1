@@ -36,7 +36,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   2.3.1
+    Version:   2.4.0
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -61,7 +61,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ScriptStart = Get-Date
-$ScriptVersion = '2.3.1'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
+$ScriptVersion = '2.4.0'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
 $script:SuspiciousRequests = New-Object System.Collections.Generic.List[object]
 $script:HostProcessSignals = New-Object System.Collections.Generic.List[object]
 
@@ -449,6 +449,77 @@ function Test-PocBytes([byte[]]$Bytes) {
 function Test-IdentityShell([byte[]]$Bytes) {
     $t = Get-ByteText $Bytes
     ($t -match 'x64proc=') -and ($t -match 'x64os=')
+}
+# Huntress (YARA NemesIIS_VB_CodeDOM_Breakout): the generated VB source of the published exploit. It holds the carrier path,
+# a static constructor that writes the response, a U+2028 line break and a curly quote, and at least two of the statements
+# that repair the code after the breakout. Read as UTF-8 and as UTF-16, as the rule does.
+$script:BreakoutParts  = @('#ExternalSource\(', 'Shared Sub New', 'HttpContext\.Current\.Response', 'aspnet_webadmin', '[/\\]Windows[/\\]WinSxS[/\\]', '[/\\]default\.aspx')
+$script:BreakoutGuards = @('#If P=0', 'Sub R(__ctrl)', '#Const P=1', '#EndIf')
+function Test-BreakoutSource([byte[]]$Bytes) {
+    foreach ($t in [Text.Encoding]::UTF8.GetString($Bytes), [Text.Encoding]::Unicode.GetString($Bytes)) {
+        if ($t.IndexOf([char]0x2028) -lt 0 -or ($t.IndexOf([char]0x201C) -lt 0 -and $t.IndexOf([char]0x201D) -lt 0)) { continue }
+        if (@($BreakoutParts | Where-Object { $t -notmatch $_ }).Count) { continue }
+        if (@($BreakoutGuards | Where-Object { $t.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -ge 2) { return $true }
+    }
+    $false
+}
+# Elastic: ASP.NET keeps a <preserve ... virtualPath="..."> record (.compiled) for each page it compiles. In the exploit's
+# record the virtualPath closes the VB directive (a quote, a comma, a line number with an optional type suffix and a
+# bracket) and then breaks the line, so code follows. The quote and the break may be XML-escaped or Unicode look-alikes.
+$script:CompiledBreakoutRx = ' virtualPath="[^"]{0,4096}(&quot;|[\u201C\u201D\uFF02])[ \t]*(,|\uFF0C)[ \t]*[-+]?[0-9]+([sSiIlLdDfFrR%@!#]|&amp;)?[ \t]*(\)|\uFF09)[ \t]*([\u2028\u2029\u0085]|&#x[AD];){1,2}[ \t]*[A-Za-z_#:\[]'
+$script:CompiledApiRx = [ordered]@{
+    'HTTP response API'       = 'HttpContext[ \t]*\.[ \t]*Current[ \t]*\.[ \t]*Response\b|Response[ \t]*\.[ \t]*(Write|Headers|AddHeader|End)\b'
+    'Environment.MachineName' = 'Environment[ \t]*\.[ \t]*MachineName\b'
+    'Dns.GetHostName'         = 'Dns[ \t]*\.[ \t]*GetHostName\b'
+    'Process.Start'           = 'Process[ \t]*\.[ \t]*Start\b'
+}
+# Returns nothing for an ordinary record; otherwise the breakout label, then each API the injected code names.
+function Get-CompiledBreakout([string]$Text) {
+    if ($Text -notmatch $CompiledBreakoutRx) { return }
+    'VB directive closure and line break in virtualPath'
+    foreach ($k in $CompiledApiRx.Keys) { if ($Text -match (' virtualPath="[^"]{0,4096}\b(' + $CompiledApiRx[$k] + ')')) { $k } }
+}
+# Elastic, Huntress: <compilation tempDirectory="..."> moves a site's compile cache; a hunt of the default folders misses it.
+function Get-CompilationTempDirs([string[]]$Paths) {
+    @(foreach ($p in $Paths) {
+            try { $t = [IO.File]::ReadAllText($p) } catch { continue }
+            foreach ($m in [regex]::Matches($t, '<compilation\b[^>]*?\btempDirectory\s*=\s*"([^"]+)"')) { [Environment]::ExpandEnvironmentVariables($m.Groups[1].Value) }
+        }) | Select-Object -Unique
+}
+# Huntress (Sigma, event 4663): the exploit's footprint in file and registry auditing. Each needs a SACL on the path.
+# The carrier read alone is rated High here (as in 2.x); Huntress rates it Medium and the pairing below Critical.
+function Test-CarrierRead4663($D) { $D['ProcessName'] -match 'w3wp\.exe' -and $D['ObjectName'] -match 'WinSxS.*default\.aspx' }
+$script:CodegenFileRx = '\\Temporary ASP\.NET Files\\.*\\(App_Web_[^\\]+\.dll|[^\\]+\.(vb|cmdline|rsp))$'
+# w3wp.exe or vbc.exe writes generated code (%%4417 WriteData, %%4418 AppendData) into the compile cache.
+function Test-CodegenWrite4663($D) { $D['ProcessName'] -match '\\(w3wp|vbc)\.exe$' -and $D['AccessList'] -match '%%441[78]' -and $D['ObjectName'] -match $CodegenFileRx }
+# reg.exe or PowerShell reads the ASP.NET key registry (%%4416 Query key value, %%4419 Enumerate subkeys); w3wp.exe reading its own keys is normal.
+function Test-AspNetKeyRead4663($D) { $D['ObjectType'] -eq 'Key' -and $D['ProcessName'] -match '\\(reg|powershell|pwsh)\.exe$' -and $D['AccessList'] -match '%%44(16|19)' -and $D['ObjectName'] -match '\\Microsoft\\ASP\.NET\\' }
+# Huntress correlation: a carrier read, then a compiler write in the same logon session within 10 seconds. One pair per read.
+function Find-CarrierThenCompile($Reads, $Writes, [int]$Seconds = 10) {
+    foreach ($r in $Reads) {
+        foreach ($w in $Writes) {
+            $gap = ($w.Time - $r.Time).TotalSeconds
+            if ($w.LogonId -eq $r.LogonId -and $gap -ge 0 -and $gap -le $Seconds) { [pscustomobject]@{ Read = $r; Write = $w }; break }
+        }
+    }
+}
+# Microsoft Learn: HTTP.sys writes HTTPERR logs to an HTTPERR subfolder of ErrorLoggingDir (HTTP\Parameters), default
+# %SystemRoot%\System32\LogFiles. [IO.Path]::Combine, not Join-Path: Join-Path fails on a drive this machine lacks.
+function Get-HttpErrDir([string]$Dir) {
+    if (-not $Dir) { $Dir = "$env:windir\System32\LogFiles" }
+    [IO.Path]::Combine([Environment]::ExpandEnvironmentVariables($Dir), 'HTTPERR')
+}
+# Elastic: expect some 1316 failures right after a planned key rotation; investigate failures that go on beyond that.
+# shortcut: 24 hours stands in for Elastic's "expected session lifetime" (no number given); make it a parameter if sites need another value.
+$script:RotationGraceHours = 24
+# One row per source address. $KeyChangedAt: when the machineKey last changed, or $null when that is not known.
+function Group-ViewStateFailures($Failures, $KeyChangedAt) {
+    foreach ($g in @($Failures | Group-Object Ip)) {
+        $t = @($g.Group | ForEach-Object { $_.Time } | Sort-Object)
+        $afterKey = [bool]($KeyChangedAt -and $t[0] -ge $KeyChangedAt -and $t[-1] -le ([datetime]$KeyChangedAt).AddHours($RotationGraceHours))
+        $sev = if ($g.Name -match "^$IpRegex$") { 'High' } elseif ($afterKey) { 'Info' } else { 'Medium' }
+        [pscustomobject]@{ Ip = $g.Name; Count = $t.Count; First = $t[0]; Last = $t[-1]; Severity = $sev; AfterKeyChange = $afterKey }
+    }
 }
 
 # --- Bounded, reparse-safe filesystem traversal (production safety; also used by -LogPath offline mode) ---
@@ -855,11 +926,19 @@ function Get-ImplantHeaderCoverage([bool]$W3cRead) {
 # $Prefilter (optional, from Get-LogPrefilter) drops lines that no check can match before the costly per-record work.
 function Invoke-W3CStream {
     param([string]$Path, [datetime]$Since, [scriptblock]$Project, [int]$MaxRecords = 1000000, $Prefilter)
-    $reader = $null
+    $reader = $null; $stream = $null; $zip = $null
     $sinceUtc = $Since.ToUniversalTime()   # log timestamps are UTC, -Since is local time: compare like with like
     try {
-        # FileShare.ReadWrite: IIS keeps today's log open for writing, and that is the file that matters most.
-        $reader = [System.IO.StreamReader]::new([System.IO.FileStream]::new($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite))
+        # shortcut: a decompressed line is read whole, as in a plain log, so an archive with one huge line costs memory; cap the line length if that is seen.
+        if ($Path -match '^(.+\.zip)\|(.+)$') {
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($Matches[1])
+            $stream = $zip.GetEntry($Matches[2]).Open()
+        } else {
+            # FileShare.ReadWrite: IIS keeps today's log open for writing, and that is the file that matters most.
+            $stream = [System.IO.FileStream]::new($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            if ($Path -like '*.gz') { $stream = [System.IO.Compression.GZipStream]::new($stream, [System.IO.Compression.CompressionMode]::Decompress) }
+        }
+        $reader = [System.IO.StreamReader]::new($stream)
         $fields = $null; $urlIdx = @(); $hdrIdx = @(); $ln = 0; $emitted = 0
         while ($null -ne ($line = $reader.ReadLine())) {
             $ln++
@@ -895,7 +974,7 @@ function Invoke-W3CStream {
             }
         }
     } catch { $script:LogReadIssues.Add("$(Split-Path $Path -Leaf): could not be read ($($_.Exception.GetBaseException().Message))") }
-    finally { if ($reader) { $reader.Dispose() } }
+    finally { if ($reader) { $reader.Dispose() } elseif ($stream) { $stream.Dispose() }; if ($zip) { $zip.Dispose() } }
 }
 # IIS W3C access log -> normalized request records.
 function ConvertFrom-W3CLogFile {
@@ -945,6 +1024,21 @@ function ConvertFrom-HttpErrLogFile {
             RawLine      = $line
         }
     } $MaxRecords $Prefilter
+}
+# OffSeq: older logs are often compressed. A .gz log and the .log entries of a .zip are read in memory, never unpacked to disk.
+$script:LogExtensions = @('.log', '.gz', '.zip')
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+# A .zip becomes one item per .log entry, named "<zip>|<entry>" so Invoke-W3CStream can open it. Other files pass through.
+function Expand-LogArchive($File) {
+    if ($File.Extension -ne '.zip') { return $File }
+    $zip = $null
+    try {
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($File.FullName)
+        foreach ($e in $zip.Entries) {
+            if ($e.Name -like '*.log') { [pscustomobject]@{ Name = $e.Name; FullName = "$($File.FullName)|$($e.FullName)"; LastWriteTime = $e.LastWriteTime.LocalDateTime } }
+        }
+    } catch { $script:LogReadIssues.Add("$($File.Name): archive could not be opened ($($_.Exception.GetBaseException().Message))") }
+    finally { if ($zip) { $zip.Dispose() } }
 }
 
 # ----------------------------------------------------------------- request normalization (bounded, non-destructive)
@@ -1669,6 +1763,13 @@ $webRoots.Add("$env:SystemDrive\inetpub\wwwroot")
 $webRoots.Add("$env:ProgramFiles\Windows Server\Bin\WebApps\Site")
 $logDirs.Add("$env:SystemDrive\inetpub\logs\LogFiles")
 $logDirs.Add("$env:windir\System32\LogFiles\HTTPERR")
+# HTTP.sys can write HTTPERR elsewhere (ErrorLoggingDir) or not at all (EnableErrorLogging = 0) (Microsoft Learn).
+$httpPar = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\HTTP\Parameters' -ErrorAction SilentlyContinue
+if ($httpPar -and $httpPar.PSObject.Properties['ErrorLoggingDir']) {
+    $hd = Get-HttpErrDir ([string]$httpPar.ErrorLoggingDir)
+    if ($logDirs -notcontains $hd) { $logDirs.Add($hd) }
+}
+$httpErrOff = [bool]($httpPar -and $httpPar.PSObject.Properties['EnableErrorLogging'] -and $httpPar.EnableErrorLogging -eq 0)
 # The IIS config is read in every mode: it says where each site writes its logs, so custom log folders are not missed.
 $cfg = $null; $cfgError = ''
 if (Test-Path -LiteralPath $ahc) {
@@ -1745,11 +1846,13 @@ if ($LogPath) {
 }
 $logFiles = @()
 foreach ($ld in $logDirs) {
-    $scan = Get-BoundedFiles $ld '.log'
+    $scan = Get-BoundedFiles $ld $LogExtensions
     foreach ($n in $scan.Notes) { $logNotes.Add($n) }
-    $logFiles += @($scan.Files | Where-Object { $LogPath -or $_.LastWriteTime -ge $Since })
+    $logFiles += @($scan.Files | ForEach-Object { Expand-LogArchive $_ } | Where-Object { $LogPath -or $_.LastWriteTime -ge $Since })
 }
 Add-Finding 'Logs scanned' 'Info' "$($logFiles.Count) log file(s) in: $($logDirs -join '; ')"
+$herrOff = $httpErrOff -and -not $LogPath
+if ($herrOff) { Add-Finding 'HTTPERR logging switched off' 'Medium' 'EnableErrorLogging is 0 under HKLM\SYSTEM\CurrentControlSet\Services\HTTP\Parameters: HTTP.sys writes no HTTPERR log, so requests it rejects before IIS are not recorded. OffSeq found 12 of 19 exploit attempts only in HTTPERR.' }
 if ($logNotes.Count) { Add-Finding 'Log traversal notes' 'Info' ($logNotes -join '; ') }
 # One structured pass over all logs: raw-line patterns, attacker-IP summary, staged read-back and NEM-HTTP rules.
 # $staged (host mode only) comes from the web-root walk in section 5, so the pass can spot HTTP read-back of those files.
@@ -1861,12 +1964,29 @@ if ($legacyTimes.Count) {
     Add-Finding 'PowerShell script block (4104)' 'Info' "$($lt.Count) script block(s) between $($lt[0]) and $($lt[-1]) carry this tool's marker words but are not this version's code. Expected if another version of the tool ran in that period; they were not rated. A foreign script can carry the same words, so review them if the tool was not run then."
 }
 
-# 4663: w3wp reading WinSxS default.aspx (high fidelity for the public exploit; needs file auditing)
+# 4663 (Huntress): w3wp.exe reads the carrier page, then the compiler writes the generated code; reg.exe or PowerShell reads
+# the ASP.NET key registry. All of these need auditing (SACLs) on the paths, which most servers do not have.
+$carrierReads = New-Object System.Collections.Generic.List[object]
+$codegenWrites = New-Object System.Collections.Generic.List[object]
+$keyReads = New-Object System.Collections.Generic.List[object]
 foreach ($e in Get-Evt -LogName 'Security' -Id 4663) {
     $d = Get-EvtData $e
-    if ($d['ObjectName'] -match 'WinSxS.*default\.aspx' -and $d['ProcessName'] -match 'w3wp\.exe') {
+    $rec = [pscustomobject]@{ Time = $e.TimeCreated; LogonId = $d['SubjectLogonId']; Object = $d['ObjectName']; Process = $d['ProcessName'] }
+    if (Test-CarrierRead4663 $d) {
         Add-Finding 'w3wp read WinSxS default.aspx (4663)' 'High' ("{0} | {1}" -f $e.TimeCreated, $d['ObjectName'])
-    }
+        $carrierReads.Add($rec)
+    } elseif (Test-CodegenWrite4663 $d) { if ($codegenWrites.Count -lt 20000) { $codegenWrites.Add($rec) } }
+    elseif (Test-AspNetKeyRead4663 $d) { $keyReads.Add($rec) }
+}
+foreach ($p in Find-CarrierThenCompile $carrierReads $codegenWrites) {
+    Add-Finding 'Carrier read, then compile (4663)' 'High' "$($p.Read.Time) w3wp.exe read $($p.Read.Object), then $(Split-Path $p.Write.Process -Leaf) wrote $($p.Write.Object) at $($p.Write.Time), same logon session $($p.Read.LogonId)" -EvidenceType ExploitationAttempt -Confidence High -RuleId 'NEM-AUDIT-001'
+}
+if ($codegenWrites.Count) {
+    $cw = @($codegenWrites | Sort-Object Time)
+    Add-Finding 'ASP.NET compiler writes (4663)' 'Medium' "$($cw.Count) write(s) to Temporary ASP.NET Files by w3wp.exe or vbc.exe, $($cw[0].Time) to $($cw[-1].Time), for example $(($cw | Select-Object -First 3 | ForEach-Object { $_.Object }) -join '; '). A normal first compile after a deploy or recycle writes these too: compare the times with the requests in section 6." -EvidenceType PotentialExecutionArtifact -Confidence Low -RuleId 'NEM-AUDIT-002'
+}
+foreach ($k in $keyReads | Select-Object -First 50) {
+    Add-Finding 'ASP.NET key registry read (4663)' 'Medium' "$($k.Time) $(Split-Path $k.Process -Leaf) read $($k.Object)" -EvidenceType PostExploitationActivity -Confidence Moderate -RuleId 'NEM-AUDIT-003'
 }
 
 # ================================================================= 8. Live state
@@ -1970,6 +2090,9 @@ $cfgFiles = @()
 foreach ($fw in 'Framework', 'Framework64') { foreach ($v in 'v2.0.50727', 'v4.0.30319') {
     $cfgFiles += "$env:windir\Microsoft.NET\$fw\$v\Config\machine.config", "$env:windir\Microsoft.NET\$fw\$v\Config\web.config", "$env:windir\Microsoft.NET\$fw\$v\aspnet.config" } }
 $cfgFiles += $webConfigs.ToArray()   # collected during the single web-root walk in section 5
+# shortcut: the key change is taken as the newest write to a config file with an explicit machineKey; a rotation of only the
+# auto-generated keys (registry) is not seen, so its 1316 failures stay Medium. Read the AutoGenKeys write time if that matters.
+$keyChangedAt = $null
 foreach ($c in ($cfgFiles | Select-Object -Unique)) {
     if (-not (Test-Path -LiteralPath $c)) { continue }
     # Compatibility overrides that can switch off the December fix's protections (TrustedSec): an enabled one needs a look
@@ -1977,6 +2100,7 @@ foreach ($c in ($cfgFiles | Select-Object -Unique)) {
     foreach ($o in $ov) { Add-Finding 'Compatibility override (may disable the fix)' 'Medium' "$c line $($o.LineNumber): $($o.Line.Trim())" }
     if (Select-String -LiteralPath $c -Pattern '<machineKey[^>]*(validationKey|decryptionKey)\s*=\s*"[0-9A-Fa-f]{16,}' -Quiet -ErrorAction SilentlyContinue) {
         $f = Get-Item -LiteralPath $c
+        if (-not $keyChangedAt -or $f.LastWriteTime -gt $keyChangedAt) { $keyChangedAt = $f.LastWriteTime }
         $sev = if ($f.LastWriteTime -ge $Since) { 'High' } else { 'Medium' }   # changed in window = attacker may have planted own key
         Add-Finding 'Explicit machineKey' $sev "$c (modified $($f.LastWriteTime)) - rotate if server is compromised"
     }
@@ -1987,14 +2111,18 @@ if (Test-Path $agk) {
     Add-Finding 'Auto-generated machine keys' 'Info' "$($sids.Count) identity key set(s) under $agk ($($sids -join ', ')) - regenerate if compromised"
 }
 
-# --- 9d. Signs that stolen keys are being USED (forged ViewState / auth cookies)
-foreach ($e in Get-Evt -LogName 'Application' -Id 1316) {
-    if ($e.Message -match 'ViewState|4009') {
-        $ip = if ($e.Message -match 'User host address:\s*(\S+)') { $Matches[1] } else { '?' }
-        $sev = if ($ip -match "^$IpRegex$") { 'High' } else { 'Medium' }
-        Add-Finding 'ViewState verification failed (1316)' $sev "$($e.TimeCreated) from $ip (forged-ViewState attempts with wrong/old key)" -RuleId $(if ($sev -eq 'High') { 'NEM-NET-001' } else { '' })
-    }
+# --- 9d. Signs that stolen keys are being USED (forged ViewState / auth cookies). One finding per source address.
+$vsFails = @(foreach ($e in Get-Evt -LogName 'Application' -Id 1316) {
+        if ($e.Message -match 'ViewState|4009') {
+            [pscustomobject]@{ Ip = $(if ($e.Message -match 'User host address:\s*(\S+)') { $Matches[1] } else { '?' }); Time = $e.TimeCreated }
+        }
+    })
+$vsRows = @(Group-ViewStateFailures $vsFails $keyChangedAt | Sort-Object @{ e = { @{ High = 0; Medium = 1; Info = 2 }[$_.Severity] } }, @{ e = 'Count'; Descending = $true })
+foreach ($g in $vsRows | Select-Object -First 50) {
+    $note = if ($g.Severity -eq 'Info') { "; all within $RotationGraceHours h after the machineKey change at $keyChangedAt, as expected after a rotation" } else { '' }
+    Add-Finding 'ViewState verification failed (1316)' $g.Severity "$($g.Count) failure(s) from $($g.Ip), $($g.First) to $($g.Last) (forged-ViewState attempts with a wrong or old key$note)" -RuleId $(if ($g.Severity -eq 'High') { 'NEM-NET-001' } else { '' })
 }
+if ($vsRows.Count -gt 50) { Add-Finding 'ViewState verification failed (1316)' 'Info' "$($vsRows.Count - 50) more source address(es) not listed" }
 
 # Application 1309 "Cannot use a leading .. to exit above the top directory": the exploit's traversal reached ASP.NET
 # (HoneyLabs, citing a public IOC set). Generic scanners can cause it too, so one summary; High when a listed IP sent it.
@@ -2048,24 +2176,30 @@ try {
     }
 } catch {}
 
-# --- 9f. Generated exploit code left in Temporary ASP.NET Files (public marker PoC; Huntress YARA description).
-# Only finds files that still exist, and an attacker can change the markers. Lab-validate before trusting a clean result.
+# --- 9f. Generated exploit code left in Temporary ASP.NET Files (public marker PoC; Huntress YARA; Elastic .compiled hunt),
+# including a site's own compile folder (<compilation tempDirectory>). Only finds files that still exist, and an attacker can
+# change the markers; a cleared or recycled cache proves nothing.
 $appWeb = New-Object System.Collections.Generic.List[object]   # App_Web_*.dll written in the window (NEM-ARTEX-002)
-$appWebObservable = $false
-foreach ($fw in 'Framework64', 'Framework') {
-    foreach ($v in 'v4.0.30319', 'v2.0.50727') {
-        $tmp = "$env:windir\Microsoft.NET\$fw\$v\Temporary ASP.NET Files"
-        if (-not (Test-Path -LiteralPath $tmp)) { continue }
-        $appWebObservable = $true
-        foreach ($f in Get-ChildItem -LiteralPath $tmp -Recurse -File -Force -ErrorAction SilentlyContinue) {
-            if ($f.Extension -notin '.dll', '.vb', '.cs' -or $f.LastWriteTime -lt $Since -or $f.Length -gt 5MB) { continue }
-            if ($f.Name -like 'App_Web_*.dll' -and $appWeb.Count -lt 20000) { $appWeb.Add($f) }
-            try {
-                $bytes = [IO.File]::ReadAllBytes($f.FullName)
-                if (Test-PocBytes $bytes) { Add-Finding 'Exploit PoC code in Temporary ASP.NET Files' 'High' "$($f.FullName) ($($f.LastWriteTime))" }
-                if (Test-IdentityShell $bytes) { Add-Finding 'Web shell reply fields (compiled)' 'High' "$($f.FullName) ($($f.LastWriteTime)). Contains x64proc= and x64os=, the reply of a web shell Hudson Rock found on Exchange and Citrix hosts." -EvidenceType PotentialExecutionArtifact -Confidence Moderate -RuleId 'NEM-SHELL-001' }
-            } catch {}
-        }
+$aspTmp = @(foreach ($fw in 'Framework64', 'Framework') { foreach ($v in 'v4.0.30319', 'v2.0.50727') { "$env:windir\Microsoft.NET\$fw\$v\Temporary ASP.NET Files" } }) + @(Get-CompilationTempDirs $cfgFiles)
+$aspTmp = @($aspTmp | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)
+$appWebObservable = [bool]$aspTmp.Count
+$cacheFiles = 0   # compiled page records and assemblies of any age, for the coverage table
+foreach ($tmp in $aspTmp) {
+    foreach ($f in Get-ChildItem -LiteralPath $tmp -Recurse -File -Force -ErrorAction SilentlyContinue) {
+        if ($f.Extension -eq '.compiled' -or $f.Name -like 'App_Web_*.dll') { $cacheFiles++ }
+        if ($f.Extension -notin '.dll', '.vb', '.cs', '.compiled' -or $f.LastWriteTime -lt $Since -or $f.Length -gt 5MB) { continue }
+        if ($f.Name -like 'App_Web_*.dll' -and $appWeb.Count -lt 20000) { $appWeb.Add($f) }
+        try {
+            $bytes = [IO.File]::ReadAllBytes($f.FullName)
+            if ($f.Extension -eq '.compiled') {
+                $hit = @(Get-CompiledBreakout ([Text.Encoding]::UTF8.GetString($bytes)))
+                if ($hit.Count) { Add-Finding 'Exploit breakout in a compiled page record' 'High' "$($f.FullName) ($($f.LastWriteTime)): $($hit -join ', ')" -EvidenceType PotentialExecutionArtifact -Confidence High -RuleId 'NEM-CACHE-001' }
+                continue
+            }
+            if ($f.Extension -eq '.vb' -and (Test-BreakoutSource $bytes)) { Add-Finding 'Exploit breakout in generated VB source' 'High' "$($f.FullName) ($($f.LastWriteTime)): carrier path, U+2028 line break, curly quote and repair statements" -EvidenceType PotentialExecutionArtifact -Confidence High -RuleId 'NEM-CACHE-001' }
+            if (Test-PocBytes $bytes) { Add-Finding 'Exploit PoC code in Temporary ASP.NET Files' 'High' "$($f.FullName) ($($f.LastWriteTime))" }
+            if (Test-IdentityShell $bytes) { Add-Finding 'Web shell reply fields (compiled)' 'High' "$($f.FullName) ($($f.LastWriteTime)). Contains x64proc= and x64os=, the reply of a web shell Hudson Rock found on Exchange and Citrix hosts." -EvidenceType PotentialExecutionArtifact -Confidence Moderate -RuleId 'NEM-SHELL-001' }
+        } catch {}
     }
 }
 
@@ -2103,7 +2237,8 @@ $w3cFiles  = @($logFiles | Where-Object { $_.Name -notlike 'httperr*' })
 $herrFiles = @($logFiles | Where-Object { $_.Name -like 'httperr*' })
 # As in 1.x, reading no log file at all is a gap. HTTPERR being absent on its own is normal.
 Set-Coverage 'IIS W3C logs' $(if ($w3cFiles.Count) { 'Successfully inspected' } elseif ($logFiles.Count) { 'No relevant events' } else { 'Not available' }) "$($w3cFiles.Count) file(s) in window"
-Set-Coverage 'HTTPERR logs' $(if ($herrFiles.Count) { 'Successfully inspected' } else { 'Not available' }) "$($herrFiles.Count) file(s) in window" -Optional
+if ($herrOff -and -not $herrFiles.Count) { Set-Coverage 'HTTPERR logs' 'Not configured' 'HTTP.sys error logging is switched off (EnableErrorLogging = 0)' }
+else { Set-Coverage 'HTTPERR logs' $(if ($herrFiles.Count) { 'Successfully inspected' } else { 'Not available' }) "$($herrFiles.Count) file(s) in window" -Optional }
 # NEM-HTTP-008 needs X-Cmd, X-P, X-Marker or X-NT as a custom log field. Rarely logged; not logged means not checked, not clean.
 if ($w3cFiles.Count) { Set-Coverage 'IIS exploit headers (X-Cmd, X-P, X-Marker, X-NT, X-C, X-F, X-S, X-Implant-Token, X-NemesIIS)' (Get-ImplantHeaderCoverage $true) 'custom log fields; when they are not logged, these headers cannot be seen' -Optional }
 $gapNotes = @($logNotes | Where-Object { Test-LogNoteIsGap $_ })
@@ -2121,11 +2256,14 @@ if ($OnlyIisLogs) {
     Set-Coverage 'Security 4688 process events' $s.State $s.Detail
     $s = Get-LogState 'Microsoft-Windows-Sysmon/Operational' @(1, 3);  Set-Coverage 'Sysmon process telemetry' $s.State $s.Detail -Optional
     $s = Get-LogState 'Microsoft-Windows-PowerShell/Operational' 4104; Set-Coverage 'PowerShell 4104 logs' $s.State $s.Detail -Optional
-    $s = Get-LogState 'Security' 4663;                                 Set-Coverage 'File auditing (4663)' $s.State $s.Detail
+    # No 4663 at all: file and registry auditing is almost certainly not set up, which is common, so the 4663 rules were blind.
+    $s = Get-LogState 'Security' 4663
+    if ($s.State -eq 'No relevant events') { $s = [pscustomobject]@{ State = 'Not configured'; Detail = 'no 4663 events: file and registry auditing (SACLs) is probably not set up, so the 4663 rules could not run' } }
+    Set-Coverage 'File auditing (4663)' $s.State $s.Detail -Optional
     try { [void](Get-MpThreatDetection -ErrorAction Stop); Set-Coverage 'Defender detection history' 'Successfully inspected' }
     catch { Set-Coverage 'Defender detection history' 'Not available' 'Defender cmdlets unavailable (other AV, or not elevated)' -Optional }
-    $aspTmp = @('Framework64', 'Framework' | ForEach-Object { $fw = $_; 'v4.0.30319', 'v2.0.50727' | ForEach-Object { "$env:windir\Microsoft.NET\$fw\$_\Temporary ASP.NET Files" } }) | Where-Object { Test-Path -LiteralPath $_ }
-    Set-Coverage 'Temporary ASP.NET Files' $(if (@($aspTmp).Count) { 'Successfully inspected' } else { 'Not available' }) "$(@($aspTmp).Count) dir(s)" -Optional
+    $aspDetail = if ($cacheFiles) { "$($aspTmp.Count) dir(s), $cacheFiles compiled page record(s) and assemblies" } elseif ($aspTmp.Count) { "$($aspTmp.Count) dir(s), cache empty: a cleared cache proves nothing" } else { 'no compile cache folder' }
+    Set-Coverage 'Temporary ASP.NET Files' $(if ($cacheFiles) { 'Successfully inspected' } else { 'Not available' }) $aspDetail -Optional
     Set-Coverage 'IIS configuration' $(if ($cfg) { 'Successfully inspected' } elseif ($cfgError) { 'Read failed' } else { 'Not available' }) $(if ($cfgError) { "$ahc : $cfgError" } else { $ahc }) -Optional
     Set-Coverage 'Registry (patch state, keys)' $(if (Test-Path 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP') { 'Successfully inspected' } else { 'Not available' }) ''
 }
