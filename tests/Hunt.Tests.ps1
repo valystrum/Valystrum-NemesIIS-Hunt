@@ -2244,3 +2244,176 @@ Describe '2.3.1 Arctic Wolf indicators and log-rule fixes' {
         }
     }
 }
+
+Describe '2.4.0 finding NemesIIS evidence: compile cache, 4663, HTTPERR and archives, 1316' {
+    BeforeAll {
+        $script:Q = [string][char]0x201C; $script:LS = [string][char]0x2028
+        # Generated VB source with the published breakout (Huntress YARA rule NemesIIS_VB_CodeDOM_Breakout), marker changed.
+        $script:BreakoutVb = "#ExternalSource(`"C:\Windows\WinSxS\amd64_aspnet_webadmin_b03f\default.aspx`",1)`r`n" +
+            "Dim x = ${Q}a${Q},1)${LS}#If P=0`r`nEnd Sub`r`nShared Sub New`r`nDim r=HttpContext.Current.Response`r`n" +
+            "r.Headers(${Q}X-Other${Q})=${Q}1${Q}`r`nr.End`r`nEnd Sub`r`nSub R(__ctrl)`r`n#Const P=1`r`n#EndIf"
+    }
+
+    Context '#8 exploit structure in the ASP.NET compile cache (Huntress, Elastic)' {
+        It 'finds the breakout in generated VB source (<Enc>)' -ForEach @(@{ Enc = 'UTF8' }, @{ Enc = 'Unicode' }) {
+            Test-BreakoutSource ([Text.Encoding]::$Enc.GetBytes($BreakoutVb)) | Should -BeTrue
+        }
+        It 'needs the line separator, a curly quote and two repair statements: <Case>' -ForEach @(
+            @{ Case = 'no line separator'; Text = { $BreakoutVb.Replace($LS, ' ') } }
+            @{ Case = 'no curly quote'; Text = { $BreakoutVb.Replace($Q, '"') } }
+            @{ Case = 'one repair statement'; Text = { $BreakoutVb.Replace('#If P=0', '').Replace('Sub R(__ctrl)', '').Replace('#Const P=1', '') } }
+            @{ Case = 'no carrier'; Text = { $BreakoutVb.Replace('aspnet_webadmin', 'app') } }
+        ) {
+            Test-BreakoutSource ([Text.Encoding]::UTF8.GetBytes((& $Text))) | Should -BeFalse
+        }
+        It 'leaves ordinary generated source alone' {
+            $vb = "#ExternalSource(`"C:\inetpub\wwwroot\default.aspx`",12)`r`nPublic Class default_aspx`r`nEnd Class"
+            Test-BreakoutSource ([Text.Encoding]::UTF8.GetBytes($vb)) | Should -BeFalse
+        }
+        It 'finds the breakout in the virtualPath of a .compiled record: <Case>' -ForEach @(
+            @{ Case = 'XML-escaped quote'; Vp = "/x/:&quot;,1)$([char]0x2028)Shared Sub New:HttpContext.Current.Response.Write(1)"; Api = 'HTTP response API' }
+            @{ Case = 'curly quote, type suffix'; Vp = "/x/:$([char]0x201D),1S)$([char]0x2028)$([char]0x2028)Shared Sub New:Environment.MachineName"; Api = 'Environment.MachineName' }
+            @{ Case = 'escaped line feed'; Vp = '/x/:&quot;,1)&#xA;Process.Start(1)'; Api = 'Process.Start' }
+        ) {
+            $xml = "<?xml version=`"1.0`" encoding=`"utf-8`"?>`r`n<preserve resultType=`"3`" virtualPath=`"$Vp`" hash=`"1`" assembly=`"App_Web_default.aspx.1d048950.bdd2djhb`" />"
+            $r = @(Get-CompiledBreakout $xml)
+            $r[0] | Should -Be 'VB directive closure and line break in virtualPath'
+            $r | Should -Contain $Api
+        }
+        It 'leaves an ordinary .compiled record alone' {
+            Get-CompiledBreakout '<preserve resultType="3" virtualPath="/shop/default.aspx" hash="1" assembly="App_Web_x" />' | Should -BeNullOrEmpty
+            Get-CompiledBreakout '<preserve resultType="3" virtualPath="/a/&quot;,1)/b.aspx" hash="1" />' | Should -BeNullOrEmpty
+        }
+        It 'reads a custom compilation tempDirectory from config files' {
+            $a = Join-Path $TestDrive 'a.config'; $b = Join-Path $TestDrive 'b.config'
+            Set-Content -LiteralPath $a -Value '<configuration><system.web><compilation debug="false" tempDirectory="D:\SiteCache" /></system.web></configuration>'
+            Set-Content -LiteralPath $b -Value '<configuration><system.web><compilation tempDirectory="%SystemDrive%\AspCache"></compilation></system.web></configuration>'
+            $r = @(Get-CompilationTempDirs @($a, $b, (Join-Path $TestDrive 'missing.config')))
+            $r | Should -Contain 'D:\SiteCache'
+            $r | Should -Contain "$env:SystemDrive\AspCache"
+            $r.Count | Should -Be 2
+        }
+    }
+
+    Context '#10 file and registry auditing, event 4663 (Huntress)' {
+        BeforeAll {
+            $script:W3wp = 'C:\Windows\System32\inetsrv\w3wp.exe'
+            $script:Vbc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\vbc.exe'
+            $script:Tmp = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\Temporary ASP.NET Files\root\1a2b3c4d\5e6f7a8b'
+        }
+        It 'sees the carrier read' {
+            Test-CarrierRead4663 @{ ProcessName = $W3wp; ObjectName = 'C:\Windows\WinSxS\amd64_aspnet_webadmin_b03f5f7f11d50a3a\default.aspx'; AccessList = '%%4416' } | Should -BeTrue
+            Test-CarrierRead4663 @{ ProcessName = 'C:\Windows\explorer.exe'; ObjectName = 'C:\Windows\WinSxS\amd64_aspnet_webadmin_b03f5f7f11d50a3a\default.aspx'; AccessList = '%%4416' } | Should -BeFalse
+        }
+        It 'sees a compiler write: <Case> is <Hit>' -ForEach @(
+            @{ Case = 'vbc writes App_Web dll'; P = 'vbc'; O = 'App_Web_default.aspx.1d048950.bdd2djhb.dll'; A = '%%4417'; Hit = $true }
+            @{ Case = 'w3wp writes .vb'; P = 'w3wp'; O = 'App_Web_x.0.vb'; A = '%%4418'; Hit = $true }
+            @{ Case = 'w3wp writes .cmdline'; P = 'w3wp'; O = 'abc.cmdline'; A = '%%4417'; Hit = $true }
+            @{ Case = 'a read'; P = 'vbc'; O = 'App_Web_x.dll'; A = '%%4416'; Hit = $false }
+            @{ Case = 'another process'; P = 'notepad'; O = 'App_Web_x.dll'; A = '%%4417'; Hit = $false }
+        ) {
+            $proc = @{ vbc = $Vbc; w3wp = $W3wp; notepad = 'C:\Windows\notepad.exe' }[$P]
+            Test-CodegenWrite4663 @{ ProcessName = $proc; ObjectName = "$Tmp\$O"; AccessList = $A } | Should -Be $Hit
+        }
+        It 'does not count a write outside the compile cache' {
+            Test-CodegenWrite4663 @{ ProcessName = $W3wp; ObjectName = 'C:\inetpub\wwwroot\App_Web_x.dll'; AccessList = '%%4417' } | Should -BeFalse
+        }
+        It 'sees a machine-key registry read by reg.exe or PowerShell: <Case> is <Hit>' -ForEach @(
+            @{ Case = 'reg.exe query'; P = 'C:\Windows\System32\reg.exe'; T = 'Key'; A = '%%4416'; Hit = $true }
+            @{ Case = 'PowerShell enumerate'; P = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'; T = 'Key'; A = '%%4419'; Hit = $true }
+            @{ Case = 'w3wp reads its own keys'; P = 'C:\Windows\System32\inetsrv\w3wp.exe'; T = 'Key'; A = '%%4416'; Hit = $false }
+            @{ Case = 'a file, not a key'; P = 'C:\Windows\System32\reg.exe'; T = 'File'; A = '%%4416'; Hit = $false }
+        ) {
+            Test-AspNetKeyRead4663 @{ ProcessName = $P; ObjectType = $T; ObjectName = '\REGISTRY\MACHINE\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys\S-1-5-82-1'; AccessList = $A } | Should -Be $Hit
+        }
+        It 'pairs a carrier read with a compile in the same logon session within 10 seconds: <Case> is <N>' -ForEach @(
+            @{ Case = 'same session, 3 s later'; Logon = '0x3e7'; Sec = 3; N = 1 }
+            @{ Case = '12 s later'; Logon = '0x3e7'; Sec = 12; N = 0 }
+            @{ Case = 'another session'; Logon = '0x999'; Sec = 3; N = 0 }
+            @{ Case = 'compile before the read'; Logon = '0x3e7'; Sec = -2; N = 0 }
+        ) {
+            $t = [datetime]'2026-12-09T10:00:00'
+            $reads = @([pscustomobject]@{ Time = $t; LogonId = '0x3e7'; Object = 'carrier'; Process = 'w3wp' })
+            $writes = @([pscustomobject]@{ Time = $t.AddSeconds($Sec); LogonId = $Logon; Object = 'App_Web_x.dll'; Process = 'vbc' })
+            @(Find-CarrierThenCompile $reads $writes).Count | Should -Be $N
+        }
+    }
+
+    Context '#11 HTTPERR and archived logs (Microsoft Learn, OffSeq)' {
+        BeforeAll {
+            $script:Hdr = '#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port c-ip sc-status sc-substatus sc-win32-status'
+            $script:Line = '2026-12-09 10:00:01 10.0.0.5 GET /x/default.aspx - 80 38.107.226.234 500 0 0'
+        }
+        It 'puts HTTPERR in the folder ErrorLoggingDir names: <Dir>' -ForEach @(
+            @{ Dir = ''; Want = { "$env:windir\System32\LogFiles\HTTPERR" } }
+            @{ Dir = 'D:\Logs'; Want = { 'D:\Logs\HTTPERR' } }
+            @{ Dir = '%SystemRoot%\Logs'; Want = { "$env:SystemRoot\Logs\HTTPERR" } }
+        ) {
+            Get-HttpErrDir $Dir | Should -Be (& $Want)
+        }
+        It 'lists .gz and .zip logs next to .log' {
+            $root = Join-Path $TestDrive 'logs-ext'; New-Item -ItemType Directory $root | Out-Null
+            foreach ($n in 'u_ex261209.log', 'u_ex261208.log.gz', 'old.zip', 'notes.txt') { Set-Content -LiteralPath (Join-Path $root $n) -Value 'x' }
+            @((Get-BoundedFiles $root $LogExtensions).Files.Name | Sort-Object) | Should -Be @('old.zip', 'u_ex261208.log.gz', 'u_ex261209.log')
+        }
+        It 'reads a .gz log in memory' {
+            $p = Join-Path $TestDrive 'u_ex261209.log.gz'
+            $fs = [IO.File]::Create($p); $gz = [IO.Compression.GZipStream]::new($fs, [IO.Compression.CompressionMode]::Compress)
+            $w = [IO.StreamWriter]::new($gz); $w.WriteLine($Hdr); $w.WriteLine($Line); $w.Dispose()
+            $r = @(ConvertFrom-W3CLogFile $p)
+            $r.Count | Should -Be 1
+            $r[0].ClientIp | Should -Be '38.107.226.234'
+        }
+        It 'reads each .log entry of a .zip in memory' {
+            $p = Join-Path $TestDrive 'logs.zip'
+            $z = [IO.Compression.ZipFile]::Open($p, [IO.Compression.ZipArchiveMode]::Create)
+            foreach ($n in 'W3SVC1/u_ex261209.log', 'httperr1.log', 'readme.txt') {
+                $w = [IO.StreamWriter]::new($z.CreateEntry($n).Open()); $w.WriteLine($Hdr); $w.WriteLine($Line); $w.Dispose()
+            }
+            $z.Dispose()
+            $items = @(Expand-LogArchive (Get-Item -LiteralPath $p))
+            @($items.Name | Sort-Object) | Should -Be @('httperr1.log', 'u_ex261209.log')
+            $w3c = $items | Where-Object Name -eq 'u_ex261209.log'
+            $w3c.FullName | Should -Be "$p|W3SVC1/u_ex261209.log"
+            $r = @(ConvertFrom-W3CLogFile $w3c.FullName)
+            $r.Count | Should -Be 1
+            $r[0].SourceFile | Should -Be "$p|W3SVC1/u_ex261209.log"
+        }
+        It 'passes a plain log through unchanged' {
+            $f = Get-Item -LiteralPath (Join-Path $TestDrive 'u_ex261209.log.gz')
+            (Expand-LogArchive $f).FullName | Should -Be $f.FullName
+        }
+        It 'records an unreadable archive instead of failing' {
+            $p = Join-Path $TestDrive 'broken.zip'; Set-Content -LiteralPath $p -Value 'not a zip'
+            $before = $LogReadIssues.Count
+            { Expand-LogArchive (Get-Item -LiteralPath $p) } | Should -Not -Throw
+            $LogReadIssues.Count | Should -Be ($before + 1)
+        }
+    }
+
+    Context '#17 event 1316 grouped by source address (Elastic)' {
+        BeforeAll {
+            $script:T0 = [datetime]'2026-12-10T08:00:00'
+            function New-Fail([string]$Ip, [double]$Hours) { [pscustomobject]@{ Ip = $Ip; Time = $T0.AddHours($Hours) } }
+        }
+        It 'gives one row per address with count, first and last' {
+            $r = @(Group-ViewStateFailures @((New-Fail '203.0.113.7' 1), (New-Fail '203.0.113.7' 3), (New-Fail '203.0.113.7' 2)) $null)
+            $r.Count | Should -Be 1
+            $r[0].Count | Should -Be 3
+            $r[0].First | Should -Be $T0.AddHours(1)
+            $r[0].Last | Should -Be $T0.AddHours(3)
+            $r[0].Severity | Should -Be 'Medium'
+        }
+        It 'rates a listed address High' {
+            (@(Group-ViewStateFailures @(New-Fail '38.107.226.234' 1) $T0))[0].Severity | Should -Be 'High'
+        }
+        It 'rates failures within 24 hours after a key change Info, and later ones Medium: <Case>' -ForEach @(
+            @{ Case = 'all within 24 h'; H = @(1, 5); Sev = 'Info' }
+            @{ Case = 'still failing after 24 h'; H = @(1, 30); Sev = 'Medium' }
+            @{ Case = 'before the change'; H = @(-2, 1); Sev = 'Medium' }
+        ) {
+            $ev = @($H | ForEach-Object { New-Fail '203.0.113.9' $_ })
+            (@(Group-ViewStateFailures $ev $T0))[0].Severity | Should -Be $Sev
+        }
+    }
+}

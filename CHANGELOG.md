@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-12
+
+### Added
+- Exploit structure in the ASP.NET compile cache (`NEM-CACHE-001`, High), from Huntress's YARA rule and Elastic's `.compiled` hunt:
+  - Generated `.vb` source with the published breakout: the WinSxS `aspnet_webadmin` carrier path, `Shared Sub New` writing the response, a U+2028 line break, a curly quote and at least two of the statements that repair the code (`#If P=0`, `Sub R(__ctrl)`, `#Const P=1`, `#EndIf`). Read as UTF-8 and as UTF-16.
+  - `.compiled` page records whose `virtualPath` closes the VB directive (a quote, a comma, a line number and a bracket) and then breaks the line. The finding names the API the injected code calls: the HTTP response, `Environment.MachineName`, `Dns.GetHostName` or `Process.Start`.
+  - A site's own compile folder (`<compilation tempDirectory="...">` in `machine.config` or a `web.config`) is searched as well.
+- File and registry auditing rules (event 4663, needs SACLs), from Huntress's Sigma rules:
+  - `NEM-AUDIT-001` (High): `w3wp.exe` reads the carrier page and, within 10 seconds in the same logon session, `w3wp.exe` or `vbc.exe` writes generated code to `Temporary ASP.NET Files`.
+  - `NEM-AUDIT-002` (Medium, one summary): compiler writes to `Temporary ASP.NET Files` (`App_Web_*.dll`, `.vb`, `.cmdline`, `.rsp`). A normal first compile writes these too.
+  - `NEM-AUDIT-003` (Medium): `reg.exe` or PowerShell reads the ASP.NET key registry (query a value or enumerate subkeys).
+- HTTPERR: the folder is read from `ErrorLoggingDir` under `HKLM\SYSTEM\CurrentControlSet\Services\HTTP\Parameters`, and `EnableErrorLogging = 0` is reported (Medium) and shown as `Not configured` in the coverage table. OffSeq found 12 of 19 exploit attempts only in HTTPERR.
+- Compressed logs: `.gz` logs and the `.log` files inside a `.zip` are read in memory, in host mode and with `-LogPath`. An archive that cannot be opened is a coverage gap.
+
+### Changed
+- ViewState failures (Application 1316) are reported once per source address, with the count and the first and last time (at most 50 rows). Failures that all fall within 24 hours after the machine key last changed in a config file are Info: Elastic expects some right after a planned rotation. Later or repeated failures stay Medium, and a listed IP stays High.
+- Coverage table: no 4663 events at all is shown as `Not configured` (file auditing is probably not set up) instead of `No relevant events`, and the row is optional, because most servers do not audit these paths. `Temporary ASP.NET Files` counts compiled page records and assemblies, and says when the cache is empty: a cleared cache proves nothing.
+
 ## [2.3.1] - 2026-12-12
 
 ### Added
