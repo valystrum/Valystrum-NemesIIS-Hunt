@@ -36,7 +36,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   2.1.1
+    Version:   2.1.2
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -61,7 +61,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ScriptStart = Get-Date
-$ScriptVersion = '2.1.1'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
+$ScriptVersion = '2.1.2'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
 $script:SuspiciousRequests = New-Object System.Collections.Generic.List[object]
 $script:HostProcessSignals = New-Object System.Collections.Generic.List[object]
 
