@@ -24,9 +24,15 @@ jobs:
       - name: PSScriptAnalyzer
         shell: pwsh
         run: |
-          $r = Invoke-ScriptAnalyzer -Path ./src -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
+          $r = './src', './tools' | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Recurse -Settings ./PSScriptAnalyzerSettings.psd1 }
           $r | Format-Table -AutoSize
           if ($r | Where-Object Severity -eq 'Error') { throw 'PSScriptAnalyzer errors found' }
+
+      - name: IOC catalogue in sync
+        shell: powershell
+        run: |
+          ./tools/Sync-Iocs.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Pester (PowerShell 7)
         shell: pwsh
