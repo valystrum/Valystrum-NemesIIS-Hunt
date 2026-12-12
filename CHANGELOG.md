@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-12
+
+### Added
+- Indicators from first-hand reports by Elastic Security Labs, Lupovis, Acronis TRU ("NemesIIS 48 hours in") and Cynet, each checked against the page on 2026-12-12.
+  - 8 IPs: two Elastic payload hosts; `149.104.111.81`, which Elastic and Kaseya now list as a loader host; and from Acronis TRU an exploit source, the C2 of the `nms` stealer, two netsrv miner hosts and a WDSEnum C2.
+  - 22 SHA-256: 8 from Elastic, 9 from Lupovis (7 from an operator's exposed server, 2 from the WinHost crew), 4 from Acronis TRU (`wx.exe`, the `avkiller` package, two dropped drivers) and `grs.exe` from Cynet.
+  - 6 hosts by exact name: the Lupovis operator panel, two Elastic hosts on an IPFS gateway and a CDN (`docushare.b-cdn.net` is Moderate: the name matches a commercial product), `localaiphotoshop.com` (Elastic), an Alibaba OSS bucket (Acronis TRU) and `downlsrv.com` (Kaseya and the Sophos CSV, Moderate).
+- The `nms` / `nc.ps1` cloud-credential stealer (Acronis TRU, Kaseya, Sophos): its relays `relay.coral-86.eu.org`, `nemesis-relay.coral-86-2.workers.dev` and `nemesis-relay.infraestrutura-dab.workers.dev` (exact hosts; `workers.dev` and `eu.org` are never listed), the strings `nemesis_part_`, `NEM_C2`, `nms-6f2a91c4`, `nemesis_collect` and `ps_7194d050`, and its files in Temp.
+- Names: scheduled tasks `WinHostUpdate`, `WinHostBoot` (Elastic), `ZV7HqjIjz5`, `ZV7HqjIjz5Svc` (Acronis TRU), `npp_<digits>` and `npp_<digits>m` (Lupovis), and `WindowsTask` (Elastic; Medium, a plain name); Run values `WinHost` (Elastic) and `suFvKXWtWck` (Acronis TRU); web shells `settings_prod_*.aspx` (Elastic), `nxw3b.aspx` (Cynet), `inject_memshell.aspx` (Kaseya) and `win_upd.aspx` (Sophos telemetry), as files in a web root and as requests in the IIS log.
+- Markers: `ARTEX-FLEET-` status lines (Cynet; `NEM-ARTEX-001`, not attribution), `NMSXMARK` (Kaseya), `__NEM_` (Huntress), `__NO_WEBCONFIG__` (Elastic); machine keys read with `WebConfigurationManager.GetSection("system.web/machineKey")` (Huntress); the `iis-scan/1.0` User-Agent (Lupovis; `NEM-HTTP-007`, Info / Low).
+- Files: `C:\inetpub\temp\lsass.dmp`, `C:\ProgramData\MSAgent\npp.nzp`, `C:\tempXLINK` (Lupovis) and `C:\ProgramData\WinHost\agent.exe` (Elastic).
+- Command checks that do not need `w3wp.exe` as the parent (Lupovis saw an operator start its payload through WMI): WMI process creation, `netsh winhttp show proxy`, `robocopy ... /L ... /BYTES` share sizing and `fsutil file createnew` (Lupovis, Elastic; Medium, High from `w3wp.exe`). The `set /a <4 digits>+<4 digits>` execution check (Huntress) is Info, High from `w3wp.exe`.
+
+### Changed
+- Docs: a host an attacker made on a shared service is listed by its exact name, never the service's domain. The `npp_<digits>` tasks Field Effect cited from others now come from Lupovis, which saw them itself. README and SOURCES.md no longer say every Defender detection is Medium (`NEM-AV-001` rates some High since 2.2.2).
+
 ## [2.2.2] - 2026-12-12
 
 ### Fixed
