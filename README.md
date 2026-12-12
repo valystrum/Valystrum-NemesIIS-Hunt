@@ -50,7 +50,7 @@ machine keys.** Patch, then hunt.
 | 3 | Persistence | `WinComponent` / `WinUpdate` / `WinWatchdog` / `MicrosoftEdgeUpdateTask<hex>` tasks, Run keys (incl. app pool hives), Startup folders, new accounts (`svc_iis*`), Defender exclusions, Defender detections since `-Since` |
 | 4 | Dropped files | `winsvc.exe`, `svc.exe`, `gp.exe`, `p.ps1`, `s.b64`, `o_xxxxxx.txt`, … in Temp, ProgramData, `C:\Users\Public` |
 | 5 | Web shells | `w<8 hex>.aspx`, `_vti_<6 hex>.aspx`, `svc_<6>.aspx`, `zz_probe.txt`, new/changed web files containing command-execution code, in every IIS site path; new native IIS modules |
-| 6 | IIS / HTTPERR logs | One structured streaming pass over each W3C and HTTPERR log: attacker IPs, Unicode quotes in decoded/encoded/`?` form, WinSxS `default.aspx`, `...` segments, long URLs, VB source and cookieless URLs, plus the behavioural `NEM-HTTP-*` rules. Can run offline over collected logs with `-LogPath` |
+| 6 | IIS / HTTPERR logs | One structured streaming pass over each W3C and HTTPERR log: attacker IPs, Unicode quotes in the URL path (decoded/encoded/`?` form), WinSxS `default.aspx`, `...` segments, long URLs, VB source and cookieless URLs, plus the behavioural `NEM-HTTP-*` rules. Can run offline over collected logs with `-LogPath` |
 | 7 | Event logs | Commands spawned by `w3wp.exe` and by compilers (4688, Sysmon), PowerShell script blocks (4104), file audit (4663) |
 | 8 | Live state | Children of `w3wp.exe`, the `System.Web` build each worker has loaded, odd modules in `w3wp.exe`, connections to IoC IPs, DNS cache, hosts file |
 | 9 | Exfiltration & stolen keys | Key dump files, harvesting commands, machine keys to rotate, ViewState forgery (1316), data returned to attacker IPs, staged files, outbound connections, BITS, exploit code left in `Temporary ASP.NET Files`, compatibility overrides that disable the fix; related suspicious requests correlated into sequences (`NEM-CORR-001`) |
@@ -92,14 +92,14 @@ paths are flagged.
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `-Since` | `2026-12-08` | Start of the hunt window |
+| `-Since` | `2026-12-08` | Start of the hunt window, in local time (IIS log times are UTC and are converted before comparing) |
 | `-OutDir` | current folder | Where the CSV (and optional JSON) report is written |
 | `-ExitCode` | off | Set the exit code for RMM tools (see below) |
 | `-PrivateIocFile` | none | Local JSON file with your own SHA-256 indicators, `{"sha256": ["<64 hex>", ...]}` |
 | `-CorrelationMinutes` | `15` | Window for grouping related suspicious requests from one IP (NEM-CORR-001) |
 | `-Json` | off | Also write a JSON report next to the CSV |
 | `-LogPath` | none | One or more folders of previously collected IIS/HTTPERR logs to analyse (offline; IIS not required) |
-| `-OnlyIisLogs` | off | Run only the log-detection engine; skip all host inspection |
+| `-OnlyIisLogs` | off | Run only the log-detection engine; skip all host inspection. Without `-LogPath` it still reads the IIS config, only to find each site's log folder |
 
 To run it on several servers:
 
@@ -119,7 +119,7 @@ from an exploitation attempt from post-exploitation activity, and `Confidence` (
 rates the strength of the evidence, not the probability of compromise. `-Json` writes the same rows
 as a `.json` file beside the CSV. The detail and matched-indicator fields are **redacted on export**
 (machine keys, passwords, tokens, cookies, ViewState become a short hash reference), while the
-console keeps the operator's raw view; the CSV formula-injection guard still applies. The rule
+console keeps the operator's raw view; the CSV formula-injection guard covers every text column. The rule
 behind each `NEM-*` finding is documented in
 [docs/IOCS.md](docs/IOCS.md#behavioural-detection-rules-engineering-heuristics).
 
@@ -149,6 +149,12 @@ Add `-ExitCode` and run the script with `powershell.exe -File` (not `Invoke-Comm
 
 An indicator outranks exposure, and exposure outranks a coverage gap. Without `-ExitCode` the exit code is unchanged.
 
+A coverage gap (exit code 3) is one of: the run was not elevated, there were no process-creation (4688) events in the
+window (process auditing is then off), no IIS log file was read, or a source that exists could not be read (access
+denied, a read error, a log file that could not be opened or was cut off at the record limit). A source that a healthy
+server may simply not have - Sysmon, Defender history when another antivirus is installed, HTTPERR files - is listed as
+`Not available` in the coverage table and does not change the exit code.
+
 The report never contains secret values, only which kind of secret was found and where.
 
 ## If there are High findings
@@ -175,7 +181,9 @@ The report never contains secret values, only which kind of secret was found and
 - Fixed builds and KBs come from Microsoft's MSRC update guide. Windows Server 2012 / 2012 R2 have
   no fix; the script reports them as unpatchable.
 - Defender detection history is only as complete as Defender's own retention, and it needs the Defender cmdlets (and an elevated session for the full list). Any detection since `-Since` is reported as Medium, whether or not it relates to NemesIIS.
-- File-name matches such as `install.ps1` are reported by name alone. A validly signed installer (for example Lenovo's) can match: check the signature and the content before acting.
+- File-name matches are reported by name alone. For the generic name `install.ps1`, a file that is old or validly signed (for example Lenovo's installer) is Medium, and the finding names the signer. An unsigned file created or changed inside the window is High. A signature only says who signed the file, so still check the content before acting.
+- Commands that look like harvesting (config reads, secret searches, archiving, uploads, domain discovery, cloud metadata) are matched on every command on the host, so backup, monitoring and admin scripts match too. They are High only when `w3wp.exe` started them, otherwise Medium; machine-key and credential-dumping commands are always High.
+- The tool skips its own PowerShell script blocks (4104) by comparing them with its own source. Blocks left by another version of the tool cannot be verified that way: they are counted in one Info line, not rated. A script that imitates the tool's marker words ends up in that line too, so review it if the tool was not run in that period.
 - Memory-only implants (for example a module injected into `w3wp.exe`) leave little for a script to
   find. The loaded-module and `Temporary ASP.NET Files` checks are best-effort.
 - Coverage states are classified from Windows error text, which is English-matched: on a localised

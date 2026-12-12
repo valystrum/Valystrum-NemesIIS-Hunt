@@ -59,5 +59,5 @@ which Windows and PowerShell versions you ran it on.
 
 ## Releases
 
-Maintainers bump the version in the script header and banner, move `Unreleased` in
+Maintainers bump the version in the script header and in `$ScriptVersion`, move `Unreleased` in
 `CHANGELOG.md` to the new version, and tag `vX.Y.Z`.

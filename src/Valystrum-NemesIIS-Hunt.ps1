@@ -36,12 +36,12 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   1.3.0
+    Version:   2.0.0
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
     IoC sources: Microsoft MSRC, Field Effect, Rapid7, Huntress, Acronis TRU, Sophos and others. See docs/SOURCES.md.
-    NEMESIIS-HUNT-SELF  (marker: lets the script ignore its own PowerShell script-block log entries)
+    NEMESIIS-HUNT-SELF  (marker: lets a later version recognise this version's PowerShell script-block log entries)
     Severity: High = matches a published IoC or a strong artifact; investigate urgently as a likely compromise (not proof).
               Medium = suspicious, or an exploitation attempt; needs review.  Info = context.
     No hits does not prove the server is clean: some evidence only exists if auditing
@@ -61,6 +61,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ScriptStart = Get-Date
+$ScriptVersion = '2.0.0'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
 $script:SuspiciousRequests = New-Object System.Collections.Generic.List[object]
 $script:HostProcessSignals = New-Object System.Collections.Generic.List[object]
 
@@ -255,6 +256,14 @@ function Get-SafeCsvText([string]$Text) { if ($Text -match '^\s*[=+\-@]') { "'" 
 # Telemetry coverage states (section 12). The gap states are the ones that mean "could not inspect", which feed the exit code.
 $script:CoverageStates    = @('Not configured', 'Not available', 'Access denied', 'Read failed', 'No relevant events', 'Successfully inspected')
 $script:CoverageGapStates = @('Not configured', 'Not available', 'Access denied', 'Read failed')
+# Exit code 3 keeps its 1.x meaning. An optional source (Sysmon, Defender, ...) that is simply absent or switched off on
+# this host is shown in the table but is not a gap; a source that exists and could not be read always is.
+function Test-CoverageGap([string]$State, [bool]$Optional) {
+    if ($Optional -and $State -in 'Not available', 'Not configured') { return $false }
+    $script:CoverageGapStates -contains $State
+}
+# A note from the log-folder walk is a gap unless it only says the path is on the network (the files were still read).
+function Test-LogNoteIsGap([string]$Note) { $Note -notmatch '^network/remote log path' }
 # Map a Get-WinEvent / IO failure message to a coverage state so a failure is recorded, not hidden. A source with zero
 # matching events ('No relevant events') is deliberately distinct from one that could not be inspected.
 function Get-CoverageStateFromError([string]$Message) {
@@ -300,13 +309,16 @@ function Get-RecommendedAction([string]$EvidenceType) {
     }
 }
 # Projection used for both CSV and JSON export. Keeps the original columns first (backward compatible), appends the structured
-# fields, and redacts the free-text fields. $ForCsv also applies the spreadsheet formula-injection guard.
+# fields, and redacts the free-text fields. $ForCsv also applies the spreadsheet formula-injection guard to EVERY text
+# column: the method, client IP and file name come straight from a log line, just like Detail.
 function Get-ReportRows($Rows, [bool]$ForCsv) {
-    $Rows | Select-Object Severity, Check,
-        @{ n = 'Detail'; e = { $d = Protect-Evidence ([string]$_.Detail); if ($ForCsv) { Get-SafeCsvText $d } else { $d } } },
+    $out = @($Rows | Select-Object Severity, Check,
+        @{ n = 'Detail'; e = { Protect-Evidence ([string]$_.Detail) } },
         Host, Tool, EvidenceType, Confidence, RuleId, TimestampUTC, SourceFile, SourceLineNumber, SourceIP, HttpMethod, HttpStatus,
-        @{ n = 'MatchedIndicators'; e = { $m = Protect-Evidence ([string]$_.MatchedIndicators); if ($ForCsv) { Get-SafeCsvText $m } else { $m } } },
-        CorrelationId, RecommendedAction
+        @{ n = 'MatchedIndicators'; e = { Protect-Evidence ([string]$_.MatchedIndicators) } },
+        CorrelationId, RecommendedAction)
+    if ($ForCsv) { foreach ($r in $out) { foreach ($p in $r.PSObject.Properties) { if ($p.Value -is [string]) { $p.Value = Get-SafeCsvText $p.Value } } } }
+    $out
 }
 # Exit code for -ExitCode. Order matters: an indicator outranks exposure, exposure outranks a coverage gap.
 function Get-HuntExitCode($Counts, [bool]$HasGaps) {
@@ -387,10 +399,64 @@ $CmdRegex = @(
 # Machine-key theft (Field Effect, Rapid7, Huntress): file search, registry, appcmd / aspnet_regiis, in-process reflection
 $MachineKeyRx = 'AutoGenKey|c:"?machineKey|findstr.*machineKey|appcmd(\.exe)?["]?\s+list\s+config\s+.*machineKey|aspnet_regiis(\.exe)?["]?\s+-pdf?\s+.*machineKey|GetApplicationConfig|ValidationKeyInternal|DecryptionKeyInternal|s_autogenKeys'
 # Unicode quotes and line separators used by the exploit, as IIS may log them: decoded, %-encoded, %u-encoded,
-# or replaced by "?" (Field Effect: IIS logs can replace Unicode characters with "?").
-$QuoteRx = '%e2%80%9[cd]|%ef%bc%82|%e2%80%a[89]|%u201[cd]|[' + (([char[]](0x201C, 0x201D, 0xFF02, 0x2028, 0x2029)) -join '') + ']|\s/:\S{0,3},1\)'
+# or replaced by "?" (Field Effect: IIS logs can replace Unicode characters with "?"). The exploit puts them in the URL
+# PATH, so the match is tied to a path token (starts with "/", stops at "?"). The same characters in a query string are
+# ordinary traffic (a search for text pasted from Word) and are left to the behavioural rules as one signal among others.
+$QuoteRx = '(?<=\s)/[^\s?]*(?:%e2%80%9[cd]|%ef%bc%82|%e2%80%a[89]|%u201[cd]|[' + (([char[]](0x201C, 0x201D, 0xFF02, 0x2028, 0x2029)) -join '') + '])|\s/:\S{0,3},1\)'
 $CmdRegex = "$CmdRegex|$MachineKeyRx|$IpRegex|$DomainRegex"
 $SelfRx = 'NemesIIS-Hunt|Hunt-NemesIIS'   # this script's own file name; never report it
+# IoC test for command and script text. The tool's own name is taken out first: its name contains "NemesIIS", so the
+# command that starts it would otherwise match. Text that holds a real indicator still matches on the rest.
+function Test-CmdIoc([string]$Text) { ($Text -replace $SelfRx, '') -match $CmdRegex }
+
+# --- This tool's own PowerShell script blocks (4104). The current version is recognised by content: a block is ours
+# only if its text is found inside this script. Marker words are not trusted for that, because any script can carry them.
+function Get-SquashedText([string]$Text) { ($Text -replace '\s+', ' ').Trim() }
+function Test-SelfScriptBlock([string]$Text, [string]$SelfSquashed) {
+    $t = Get-SquashedText $Text
+    $t.Length -ge 40 -and $SelfSquashed.Contains($t)   # 40+: a short fragment (one word, one path) proves nothing
+}
+
+# --- Severity helpers for the host checks (kept here so they are unit-tested).
+# Programs that are suspicious when the web server process starts them.
+$ShellChild = '\\(cmd|powershell|pwsh|whoami|certutil|findstr|reg|curl|net|net1|ipconfig|systeminfo|tasklist|hostname|netsh|schtasks|bitsadmin|mshta|rundll32|wmic|nltest|arp|ping|ver|cscript|wscript|netstat|route|appcmd|aspnet_regiis)\.exe$'
+$CompilerShell = '\\(vbc|csc)\.exe$'   # a compiler that starts a shell is not normal on a web server (SRA)
+# A child of w3wp.exe: High for a shell/recon tool or IoC text. csc.exe is Info, because every C# site compiles pages
+# (for example after the fix replaces System.Web.dll). vbc.exe stays Medium: it is the compiler the exploit itself uses.
+function Get-WebChildSeverity([string]$Image, [string]$CommandLine) {
+    if ((Test-CmdIoc $CommandLine) -or $Image -match $ShellChild) { 'High' } elseif ($Image -match '\\csc\.exe$') { 'Info' } else { 'Medium' }
+}
+# Commands that harvest keys, config or credentials (section 9b; matched on 4688, Sysmon 1 and PowerShell 4104 text).
+$Harvest = [ordered]@{
+    'ASP.NET machine keys'       = $MachineKeyRx
+    'IIS/.NET config files'      = '(type|copy|more|Get-Content|findstr).*(applicationHost|administration|redirection)\.config|metabase\.xml|(type|copy|Get-Content).*\\(machine|web|aspnet)\.config'
+    'Stored secrets search'      = 'findstr\s+/si.*(password|secret|connectionString|api_?key|token)'
+    'Cloud instance credentials' = '169\.254\.169\.254|metadata\.google\.internal|latest/api/token|metadata/identity'
+    'Wi-Fi profiles'             = 'wlan\s+show\s+profile'
+    'Winlogon / env secrets'     = 'CurrentVersion\\Winlogon|Get-ChildItem\s+env:|\[Environment\]::GetEnvironmentVariables'
+    'Domain discovery'           = 'net1?(\.exe)?\s+(user|group|view)\s+.*/domain|nltest'
+    'Credential dumping'         = 'lsass|procdump|comsvcs(\.dll)?.*MiniDump|sekurlsa|reg(\.exe)?\s+save\s+.*\\(sam|security|system)\b|ntds\.dit'
+    'Archiving / staging'        = 'Compress-Archive|\b7z(a)?(\.exe)?\s+a\b|rar(\.exe)?\s+a\b|makecab|tar(\.exe)?\s+-?c'
+    'Upload out'                 = 'UploadFile|UploadString|UploadData|Invoke-WebRequest.*-Method\s+(Post|Put)|Invoke-RestMethod.*-Method\s+(Post|Put)|curl(\.exe)?.*\s(-T|--upload-file|-F|--data|-d)\s'
+}
+# These patterns run on every command on the host, so backup, monitoring and admin scripts match them too. High only when
+# the web server process started the command, or for the two categories that are never routine.
+$HarvestAlwaysHigh = @('ASP.NET machine keys', 'Credential dumping')
+function Get-HarvestSeverity([string]$Category, [bool]$FromWebProcess) {
+    if ($FromWebProcess -or $Category -in $HarvestAlwaysHigh) { 'High' } else { 'Medium' }
+}
+# File names that attackers used but that are also common for legitimate installers. On an old or validly signed file
+# the name alone is Medium. Published hashes are checked on the file either way.
+$GenericIocNames = @('install.ps1')
+function Get-IocFileSeverity([string]$Name, [bool]$Recent, [bool]$Signed) {
+    if ($Name -in $GenericIocNames -and (-not $Recent -or $Signed)) { 'Medium' } else { 'High' }
+}
+# Signer of a validly signed file that carries a generic IoC name (a vendor installer); nothing for any other file.
+function Get-GenericNameSigner($File) {
+    if ($File.Name -notin $GenericIocNames) { return }
+    $sig = Get-AuthenticodeSignature -LiteralPath $File.FullName -ErrorAction SilentlyContinue
+    if ($sig -and $sig.Status -eq 'Valid') { $sig.SignerCertificate.GetNameInfo('SimpleName', $false) }
+}
 
 # Paths where legitimate services/tasks rarely live
 $SuspPath = '\\Windows\\Temp\\|\\AppData\\Local\\Temp\\|\\ProgramData\\[^\\]+\.exe|\\ProgramData\\(netsvc|\.k-)|EdgeComponentStaging|\\Users\\Public\\|\\inetpub\\|winsvc\.exe|nm-helper|\\gp\.exe|\\svc\.exe|iis2\.exe|AGHelper|powershell(\.exe)?["]?\s+.*-(enc|e |encodedcommand|w hidden|windowstyle hidden)|certutil|mshta|-EncodedCommand'
@@ -414,37 +480,55 @@ function ConvertTo-W3CTimestamp([string]$Date, [string]$Time) {
     if ([datetime]::TryParse(($Date + 'T' + $Time + 'Z'), [cultureinfo]::InvariantCulture, $styles, [ref]$ts)) { return $ts }
     $null
 }
+# Files that were not read in full (could not be opened, failed half-way, or hit the record limit). The caller turns
+# these into a coverage gap, so an unread log is never reported as inspected.
+$script:LogReadIssues = New-Object System.Collections.Generic.List[string]
 # Shared streaming core: yields whatever $Project returns for each data line. $MaxRecords bounds the work on huge files.
+# $Prefilter (optional, from Get-LogPrefilter) drops lines that no check can match before the costly per-record work.
 function Invoke-W3CStream {
-    param([string]$Path, [datetime]$Since, [scriptblock]$Project, [int]$MaxRecords = 1000000)
+    param([string]$Path, [datetime]$Since, [scriptblock]$Project, [int]$MaxRecords = 1000000, $Prefilter)
     $reader = $null
+    $sinceUtc = $Since.ToUniversalTime()   # log timestamps are UTC, -Since is local time: compare like with like
     try {
-        $reader = [System.IO.StreamReader]::new($Path)
-        $fields = $null; $ln = 0; $emitted = 0
+        # FileShare.ReadWrite: IIS keeps today's log open for writing, and that is the file that matters most.
+        $reader = [System.IO.StreamReader]::new([System.IO.FileStream]::new($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite))
+        $fields = $null; $urlIdx = @(); $ln = 0; $emitted = 0
         while ($null -ne ($line = $reader.ReadLine())) {
             $ln++
-            if ($emitted -ge $MaxRecords) { break }
             if ($line.Length -eq 0) { continue }
             if ($line[0] -eq '#') {
                 if ($line.Length -ge 8 -and $line.Substring(0, 8) -eq '#Fields:') {
                     $names = $line.Substring(8).Trim() -split '\s+'
                     $fields = @{}; for ($i = 0; $i -lt $names.Count; $i++) { $fields[$names[$i]] = $i }
+                    $urlIdx = @('cs-uri-stem', 'cs-uri-query', 'cs-uri' | Where-Object { $fields.ContainsKey($_) } | ForEach-Object { $fields[$_] })
                 }
                 continue
             }
             if (-not $fields) { continue }   # data before any #Fields:, cannot map by name
-            $rec = & $Project $fields ($line -split '\s+') $ln $line
+            if ($emitted -ge $MaxRecords) {
+                $script:LogReadIssues.Add("$(Split-Path $Path -Leaf): stopped at the limit of $MaxRecords records, the rest of the file was not read")
+                break
+            }
+            $tokens = $line -split '\s+'
+            if ($Prefilter) {
+                $url = ''; foreach ($i in $urlIdx) { if ($i -lt $tokens.Count) { $url += $tokens[$i] + '?' } }
+                $keep = $Prefilter.Url.IsMatch($url)
+                if (-not $keep -and $null -ne $Prefilter.Names) { $keep = Test-StagedRequest $Prefilter.Names $url }
+                if (-not $keep) { foreach ($rx in $Prefilter.Line) { if ($rx.IsMatch($line)) { $keep = $true; break } } }
+                if (-not $keep) { continue }
+            }
+            $rec = & $Project $fields $tokens $ln $line
             if ($null -ne $rec) {
-                if ($rec.TimestampUtc -and $Since -and $rec.TimestampUtc -lt $Since) { continue }
+                if ($rec.TimestampUtc -and $rec.TimestampUtc -lt $sinceUtc) { continue }
                 $rec; $emitted++
             }
         }
-    } catch { Write-Verbose "log parse failed on $Path : $($_.Exception.Message)" }
+    } catch { $script:LogReadIssues.Add("$(Split-Path $Path -Leaf): could not be read ($($_.Exception.GetBaseException().Message))") }
     finally { if ($reader) { $reader.Dispose() } }
 }
 # IIS W3C access log -> normalized request records.
 function ConvertFrom-W3CLogFile {
-    param([string]$Path, [datetime]$Since = [datetime]::MinValue, [int]$MaxRecords = 1000000)
+    param([string]$Path, [datetime]$Since = [datetime]::MinValue, [int]$MaxRecords = 1000000, $Prefilter)
     Invoke-W3CStream $Path $Since {
         param($f, $v, $ln, $line)
         [pscustomobject]@{
@@ -466,12 +550,12 @@ function ConvertFrom-W3CLogFile {
             LineNumber    = $ln
             RawLine       = $line
         }
-    } $MaxRecords
+    } $MaxRecords $Prefilter
 }
 # HTTP.sys HTTPERR log -> records. Separate shape: one cs-uri (no stem/query split), plus s-reason / s-queuename.
 # These requests may be rejected by HTTP.sys before they ever reach IIS or ASP.NET; do not treat them as W3C hits.
 function ConvertFrom-HttpErrLogFile {
-    param([string]$Path, [datetime]$Since = [datetime]::MinValue, [int]$MaxRecords = 1000000)
+    param([string]$Path, [datetime]$Since = [datetime]::MinValue, [int]$MaxRecords = 1000000, $Prefilter)
     Invoke-W3CStream $Path $Since {
         param($f, $v, $ln, $line)
         [pscustomobject]@{
@@ -488,7 +572,7 @@ function ConvertFrom-HttpErrLogFile {
             LineNumber   = $ln
             RawLine      = $line
         }
-    } $MaxRecords
+    } $MaxRecords $Prefilter
 }
 
 # ----------------------------------------------------------------- request normalization (bounded, non-destructive)
@@ -566,6 +650,10 @@ function Test-RxTimed([string]$Text, [string]$Pattern) {
 # Response-object tokens (literal, lower-case) counted by NEM-HTTP-002.
 $script:RespTokens = @('httpcontext.current.response', 'response.headers', 'response.write', 'response.flush',
     'response.end', 'response.addheader', 'response.appendheader', 'response.clear')
+# Indicator-like words live in these variables, not inside the rule script blocks. Windows logs each rule block as its
+# own PowerShell event (4104), and a block that holds such a word would be reported by the next hunt as attacker code.
+$script:RespContextRx = 'response\.write|response\.addheader|response\.appendheader|x-nemesiis|x-marker'   # NEM-HTTP-003
+$script:ScannerUaRx = 'nemesis-killworld-go|nemesiis-cve-2026-142748-weaponized'                          # NEM-HTTP-007, community-observed
 
 $script:NemRules = @(
     @{ Id = 'NEM-HTTP-001'; Title = 'VB.NET compilation injection'; Severity = 'Medium'; EvidenceType = 'ExploitationAttempt'; Confidence = 'Moderate'
@@ -590,7 +678,7 @@ $script:NemRules = @(
        Test = {
            param($c)
            $d = $c.Features.DecodedLower
-           $ctx = Test-RxTimed $d 'response\.write|response\.addheader|response\.appendheader|x-nemesiis|x-marker'
+           $ctx = Test-RxTimed $d $RespContextRx
            $arith = Test-RxTimed $d '\d{3,}\s*[-+*]\s*\d+'   # big arithmetic written to the response; value not evaluated
            if ($ctx -and $arith) { @('response-context', 'calculated-output') } else { @() }
        } }
@@ -627,7 +715,7 @@ $script:NemRules = @(
            $ua = ''
            if ($c.Record.PSObject.Properties['UserAgent']) { $ua = ([string]$c.Record.UserAgent).ToLowerInvariant().Replace('+', ' ') }
            # Community-observed only; User-Agents are trivially spoofed, so Low confidence and never used for attribution.
-           if (Test-RxTimed $ua 'nemesis-killworld-go|nemesiis-cve-2026-142748-weaponized') { @('scanner-user-agent') } else { @() }
+           if (Test-RxTimed $ua $ScannerUaRx) { @('scanner-user-agent') } else { @() }
        } }
 )
 
@@ -667,21 +755,45 @@ $script:LogPatterns = [ordered]@{
     'Very long repeated character'       = @{ Sev = 'Medium'; Rx = '([^\s])\1{150,}' }
     'Cookieless session segment (S(..))' = @{ Sev = 'Medium'; Rx = '/\((S|A|F|X)\([^)\s]*\)\)' }
 }
-# Exploit-shape regex used to pull attacker-request lines into the per-IP summary (section 9).
-$script:ExploitRx = "$QuoteRx|winsxs.*default\.aspx|/(w[0-9a-f]{8}|_vti_[0-9a-f]{6}|svc_[0-9a-z]{6})\.aspx"
+# Exploit-shape regex used to pull attacker-request lines into the per-IP summary (section 9). Built from the patterns
+# above, so every line it matches also passes the pre-check below.
+$script:ExploitRx = ('Unicode quotes / line separators', 'WinSxS default.aspx (public PoC)', 'Web shell request' | ForEach-Object { $LogPatterns[$_].Rx }) -join '|'
 
-# One pass over every log file: each file is read once, then every record feeds the raw-line patterns, the attacker-IP
-# summary, the staged-file read-back check and the behavioural NEM-HTTP rules. Emits findings through Add-Finding and
-# collects one enriched record per suspicious request (for correlation). $Staged is the web-root file list from the caller.
+# Pre-check for the log pass (speed). Building a record and running every rule costs about a millisecond per line, so
+# the pass first asks one cheap question: can ANY check match this line? .Url is tested on the URL fields only and
+# covers everything the NEM-HTTP rules can fire on: each of them needs a percent-escape, a structural character or one
+# of these words (the tests run every rule sample through it). .Line holds the raw-line patterns and the scanner
+# User-Agents, compiled once. .Names is the set of staged file names (a set, not a regex: there can be thousands).
+$script:RxOpt = [System.Text.RegularExpressions.RegexOptions]'IgnoreCase, CultureInvariant, Compiled'
+$script:RuleUrlRx = [regex]::new('[%(#<\\]|\.\.|/{4,}|[^\x00-\x7F]|response|winsxs|x86|amd64|wow64|x-nemesiis|x-marker', $RxOpt)
+$script:LogPatternRx = [ordered]@{}
+foreach ($name in $LogPatterns.Keys) { $LogPatternRx[$name] = [regex]::new($LogPatterns[$name].Rx, $RxOpt) }
+$script:PrefilterLineRx = [regex[]](@($LogPatternRx.Values) + [regex]::new($ScannerUaRx, $RxOpt))
+function Get-LogPrefilter([string[]]$StagedNames) {
+    $names = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($n in $StagedNames) { if ($n) { [void]$names.Add($n) } }
+    if (-not $names.Count) { $names = $null }   # assigned, not $(if ...): a subexpression would unroll the set into a plain array
+    [pscustomobject]@{ Url = $RuleUrlRx; Line = $PrefilterLineRx; Names = $names }
+}
+# True when the request path ends in one of the staged file names. IIS logs a space in the path as "+".
+function Test-StagedRequest($Names, [string]$Url) {
+    $q = $Url.IndexOf('?'); if ($q -ge 0) { $Url = $Url.Substring(0, $q) }
+    $leaf = $Url.Substring($Url.LastIndexOf('/') + 1)
+    [bool]($leaf -and ($Names.Contains($leaf) -or $Names.Contains($leaf.Replace('+', ' '))))
+}
+
+# One pass over every log file: each file is read once, then every line that passes the pre-check feeds the raw-line
+# patterns, the attacker-IP summary, the staged-file read-back check and the behavioural NEM-HTTP rules. Emits findings
+# through Add-Finding and collects one enriched record per suspicious request (for correlation). $Staged is the web-root
+# file list from the caller. Each rule lists at most $MaxRuleFindings hits and counts the rest; the rules never stop running.
 function Invoke-IisLogScan {
-    param([object[]]$Files, [datetime]$Since, [object[]]$Staged, [int]$MaxRuleFindings = 200)
-    $stagedRx = $null
-    if ($Staged -and @($Staged).Count) { $stagedRx = '(' + ((@($Staged) | ForEach-Object { [regex]::Escape($_.Name) }) -join '|') + ')' }
-    $patCount = @{}; $patHits = @{}; $stats = @{}; $noBytes = $false; $ruleCount = 0
+    param([object[]]$Files, [datetime]$Since, [object[]]$Staged, [int]$MaxRuleFindings = 200, [int]$MaxSuspicious = 50000)
+    $pre = Get-LogPrefilter @($Staged | Where-Object { $_ } | ForEach-Object { [string]$_.Name })
+    $patCount = @{}; $patHits = @{}; $stats = @{}; $noBytes = $false; $ruleHits = @{}; $ruleMeta = @{}; $notCorrelated = 0
     $suspicious = New-Object System.Collections.Generic.List[object]
     foreach ($lf in $Files) {
         $isErr = ($lf.Name -like 'httperr*')
-        $records = if ($isErr) { ConvertFrom-HttpErrLogFile $lf.FullName $Since } else { ConvertFrom-W3CLogFile $lf.FullName $Since }
+        $records = if ($isErr) { ConvertFrom-HttpErrLogFile $lf.FullName $Since -Prefilter $pre } else { ConvertFrom-W3CLogFile $lf.FullName $Since -Prefilter $pre }
         foreach ($rec in $records) {
             $raw = [string]$rec.RawLine
             $ts = if ($rec.TimestampUtc) { $rec.TimestampUtc.ToString('yyyy-MM-dd HH:mm:ss') } else { '' }
@@ -689,8 +801,8 @@ function Invoke-IisLogScan {
             $hitRule = New-Object System.Collections.Generic.List[string]
             $hitSev = New-Object System.Collections.Generic.List[string]
             # (a) raw-line patterns (section 6): count per pattern, keep the first five lines
-            foreach ($name in $LogPatterns.Keys) {
-                if ($raw -match $LogPatterns[$name].Rx) {
+            foreach ($name in $LogPatternRx.Keys) {
+                if ($LogPatternRx[$name].IsMatch($raw)) {
                     if (-not $patCount.ContainsKey($name)) { $patCount[$name] = 0; $patHits[$name] = New-Object System.Collections.Generic.List[string] }
                     $patCount[$name]++
                     if ($patHits[$name].Count -lt 5) {
@@ -712,7 +824,7 @@ function Invoke-IisLogScan {
                 $site = [string]$rec.SiteId; $ruleRec = $rec
             }
             # (b) staged-file read-back (section 9e)
-            if ($stagedRx -and $stem -match $stagedRx -and $status -eq '200') {
+            if ($null -ne $pre.Names -and $status -eq '200' -and (Test-StagedRequest $pre.Names $stem)) {
                 Add-Finding 'Possible staged-file download' 'High' "$ip GET $stem (HTTP 200, $bytes bytes) $ts. A staged file was served over HTTP; confirm whether it held sensitive data." -EvidenceType PotentialDataExfiltration -Extra @{ SourceIP = $ip; SourceFile = (Split-Path $rec.SourceFile -Leaf); SourceLineNumber = $rec.LineNumber; HttpMethod = [string]$rec.HttpMethod; HttpStatus = $status; TimestampUTC = $ts }
                 $hitPat.Add('staged-download'); $hitSev.Add('High')
             }
@@ -720,23 +832,26 @@ function Invoke-IisLogScan {
             if (($ip -match "^$IpRegex$") -or ($raw -match $ExploitRx)) {
                 if (-not $stats.ContainsKey($ip)) { $stats[$ip] = [pscustomobject]@{ IP = $ip; Requests = 0; Bytes = 0; OK = 0; First = ''; Last = ''; Uris = @{} } }
                 $sx = $stats[$ip]; $sx.Requests++; $sx.Bytes += $bytes; if ($status -eq '200') { $sx.OK++ }
-                if (-not $sx.First) { $sx.First = $ts }; $sx.Last = $ts
+                # earliest and latest by value: files are read in folder order, not in time order
+                if ($ts) {
+                    if (-not $sx.First -or [string]::CompareOrdinal($ts, $sx.First) -lt 0) { $sx.First = $ts }
+                    if ([string]::CompareOrdinal($ts, $sx.Last) -gt 0) { $sx.Last = $ts }
+                }
                 if ($sx.Uris.Count -lt 5) { $sx.Uris[$stem] = $true }
                 $hitPat.Add('attacker-request'); $hitSev.Add('Medium')
             }
-            # (d) behavioural rules (bounded)
-            if ($ruleCount -lt $MaxRuleFindings) {
-                foreach ($m in Invoke-NemRules $ruleRec) {
-                    $ruleCount++
-                    $snip = $stem; if ($query) { $snip += '?' + $query }
-                    if ($snip.Length -gt 300) { $snip = $snip.Substring(0, 300) + '...' }
-                    Add-Finding ("IIS rule {0}: {1}" -f $m.RuleId, $m.Title) $m.Severity ("{0} {1} HTTP {2} [{3}] {4}:{5} {6}" -f $ts, $ip, $status, ($m.MatchedIndicators -join ','), (Split-Path $rec.SourceFile -Leaf), $rec.LineNumber, $snip) -EvidenceType $m.EvidenceType -Confidence $m.Confidence -RuleId $m.RuleId -Extra @{ SourceIP = $ip; SourceFile = (Split-Path $rec.SourceFile -Leaf); SourceLineNumber = $rec.LineNumber; HttpMethod = [string]$rec.HttpMethod; HttpStatus = $status; MatchedIndicators = $m.MatchedIndicators; TimestampUTC = $ts }
-                    $hitPat.Add($m.RuleId); $hitRule.Add($m.RuleId); $hitSev.Add($m.Severity)
-                    if ($ruleCount -ge $MaxRuleFindings) { break }
-                }
+            # (d) behavioural rules: always evaluated. A rule that fires a lot (scanner noise) must not switch off the others.
+            foreach ($m in Invoke-NemRules $ruleRec) {
+                $hitPat.Add($m.RuleId); $hitRule.Add($m.RuleId); $hitSev.Add($m.Severity)
+                $ruleHits[$m.RuleId] = 1 + [int]$ruleHits[$m.RuleId]; $ruleMeta[$m.RuleId] = $m
+                if ($ruleHits[$m.RuleId] -gt $MaxRuleFindings) { continue }   # counted, reported as one summary line below
+                $snip = $stem; if ($query) { $snip += '?' + $query }
+                if ($snip.Length -gt 300) { $snip = $snip.Substring(0, 300) + '...' }
+                Add-Finding ("IIS rule {0}: {1}" -f $m.RuleId, $m.Title) $m.Severity ("{0} {1} HTTP {2} [{3}] {4}:{5} {6}" -f $ts, $ip, $status, ($m.MatchedIndicators -join ','), (Split-Path $rec.SourceFile -Leaf), $rec.LineNumber, $snip) -EvidenceType $m.EvidenceType -Confidence $m.Confidence -RuleId $m.RuleId -Extra @{ SourceIP = $ip; SourceFile = (Split-Path $rec.SourceFile -Leaf); SourceLineNumber = $rec.LineNumber; HttpMethod = [string]$rec.HttpMethod; HttpStatus = $status; MatchedIndicators = $m.MatchedIndicators; TimestampUTC = $ts }
             }
-            # one enriched suspicious record per request, for correlation
+            # one enriched suspicious record per request, for correlation (bounded: a flood must not exhaust memory)
             if ($hitPat.Count -gt 0) {
+                if ($suspicious.Count -ge $MaxSuspicious) { $notCorrelated++; continue }
                 $sev = 'High', 'Medium', 'Info' | Where-Object { $hitSev -contains $_ } | Select-Object -First 1
                 if (-not $sev) { $sev = 'Info' }
                 $suspicious.Add([pscustomobject]@{
@@ -747,6 +862,14 @@ function Invoke-IisLogScan {
             }
         }
     }
+    foreach ($id in ($ruleHits.Keys | Sort-Object)) {
+        $more = $ruleHits[$id] - $MaxRuleFindings
+        if ($more -gt 0) {
+            $m = $ruleMeta[$id]
+            Add-Finding ("IIS rule {0}: {1}" -f $id, $m.Title) $m.Severity "$more more matching request(s) not listed (the report lists the first $MaxRuleFindings per rule)." -EvidenceType $m.EvidenceType -Confidence $m.Confidence -RuleId $id
+        }
+    }
+    if ($notCorrelated) { Add-Finding 'Request correlation' 'Info' "Correlation used the first $MaxSuspicious suspicious requests; $notCorrelated more were left out of the correlation step only." }
     foreach ($name in $LogPatterns.Keys) {
         if (-not $patCount.ContainsKey($name)) { continue }
         Add-Finding "IIS log: $name" $LogPatterns[$name].Sev "$($patCount[$name]) line(s). First hits:"
@@ -848,9 +971,10 @@ function Write-Section([string]$Title) { Write-Host "`n=== $Title ===" -Foregrou
 
 # --- Telemetry coverage (section 12): record what could and could not be inspected, one distinct state per source.
 $script:Coverage = [ordered]@{}
-function Set-Coverage([string]$Source, [string]$State, [string]$Detail = '') {
+# -Optional marks a source that many healthy servers do not have (Sysmon, Defender, ...): see Test-CoverageGap.
+function Set-Coverage([string]$Source, [string]$State, [string]$Detail = '', [switch]$Optional) {
     if ($script:CoverageStates -notcontains $State) { $State = 'Read failed' }
-    $script:Coverage[$Source] = [pscustomobject]@{ Source = $Source; State = $State; Detail = $Detail }
+    $script:Coverage[$Source] = [pscustomobject]@{ Source = $Source; State = $State; Detail = $Detail; Gap = (Test-CoverageGap $State ([bool]$Optional)) }
 }
 # Probe one event log cheaply (list it, then peek a single in-window event) and classify it without reading the whole log.
 function Get-LogState([string]$LogName, [int[]]$Ids) {
@@ -899,7 +1023,7 @@ function Test-FileIoc([string]$Path, [string]$Context) {
     } catch {}
 }
 
-Write-Host "Valystrum NemesIIS Hunt v1.3.0 - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
+Write-Host "Valystrum NemesIIS Hunt v$ScriptVersion - Copyright (c) 2026 Valystrum and contributors - MIT License" -ForegroundColor Cyan
 Write-Host "NemesIIS (CVE-2026-142748) hunt on $env:COMPUTERNAME - window $($Since.ToString('yyyy-MM-dd')) to now" -ForegroundColor Cyan
 if ($PrivateIocFile) {
     $privateHashes = @(Read-PrivateIocFile $PrivateIocFile)
@@ -1083,7 +1207,12 @@ $fixedPaths = @(
     "$env:SystemDrive\inetpub\wwwroot\default_jsbg.ashx"
 )
 foreach ($p in $fixedPaths) {
-    if (Test-Path -LiteralPath $p) { Add-Finding 'IoC file present' 'High' "$p ($((Get-Item -LiteralPath $p -Force).LastWriteTime))"; Test-FileIoc $p 'IoC path' }
+    if (Test-Path -LiteralPath $p) {
+        $fi = Get-Item -LiteralPath $p -Force
+        $signer = Get-GenericNameSigner $fi
+        Add-Finding 'IoC file present' (Get-IocFileSeverity $fi.Name ($fi.LastWriteTime -ge $Since -or $fi.CreationTime -ge $Since) ([bool]$signer)) "$p ($($fi.LastWriteTime))$(if ($signer) { ", validly signed by $signer" })"
+        Test-FileIoc $p 'IoC path'
+    }
 }
 # Bitdefender: ransomware seen as svchost.<5 random>.exe in System32 (sample not analyzed, so the name pattern is Medium)
 foreach ($f in Get-ChildItem -LiteralPath "$env:windir\System32" -Filter 'svchost.*.exe' -File -Force -ErrorAction SilentlyContinue) {
@@ -1099,7 +1228,8 @@ foreach ($td in $tempDirs) {
     foreach ($f in Get-ChildItem -LiteralPath $td -Recurse -Depth 2 -File -Force -ErrorAction SilentlyContinue) {
         $recent = ($f.LastWriteTime -ge $Since -or $f.CreationTime -ge $Since)
         if ($f.Name -match $TempNameRegex -and ($recent -or $f.Extension -in '.exe', '.dll', '.ps1', '.b64')) {
-            Add-Finding 'Suspicious temp file' 'High' "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime))"
+            $signer = Get-GenericNameSigner $f
+            Add-Finding 'Suspicious temp file' (Get-IocFileSeverity $f.Name $recent ([bool]$signer)) "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime))$(if ($signer) { ", validly signed by $signer" })"
         }
         if ($recent -and $f.Extension -in '.exe', '.dll', '.ps1', '.tmp', '.zip', '.bat', '' -and $f.Length -lt 100MB) { Test-FileIoc $f.FullName 'temp' }
     }
@@ -1124,21 +1254,31 @@ $webRoots.Add("$env:SystemDrive\inetpub\wwwroot")
 $webRoots.Add("$env:ProgramFiles\Windows Server\Bin\WebApps\Site")
 $logDirs.Add("$env:SystemDrive\inetpub\logs\LogFiles")
 $logDirs.Add("$env:windir\System32\LogFiles\HTTPERR")
-if (-not $OnlyIisLogs) {   # IIS config inspection + web-shell scan are host inspection
+# The IIS config is read in every mode: it says where each site writes its logs, so custom log folders are not missed.
+$cfg = $null; $cfgError = ''
 if (Test-Path -LiteralPath $ahc) {
     try {
-        [xml]$cfg = Get-Content -LiteralPath $ahc -Raw -ErrorAction Stop
-        foreach ($vd in $cfg.SelectNodes('//virtualDirectory')) { if ($vd.physicalPath) { $webRoots.Add([Environment]::ExpandEnvironmentVariables($vd.physicalPath)) } }
+        $cfg = [xml](Get-Content -LiteralPath $ahc -Raw -ErrorAction Stop)
         foreach ($lf in $cfg.SelectNodes('//sites//logFile')) { if ($lf.directory) { $logDirs.Add([Environment]::ExpandEnvironmentVariables($lf.directory)) } }
-        # IIS-module persistence (Field Effect, SRA): native modules outside Windows / Program Files, or a config changed in the window
-        foreach ($gm in $cfg.SelectNodes('//globalModules/add')) {
-            $img = [Environment]::ExpandEnvironmentVariables([string]$gm.image)
-            if ($img -and $img -notmatch ('^' + [regex]::Escape($env:SystemDrive) + '\\(Windows|Program Files)')) { Add-Finding 'IIS native module' 'Medium' "$($gm.name): $img" }
-        }
-        if ((Get-Item -LiteralPath $ahc).LastWriteTime -ge $Since) { Add-Finding 'IIS config changed' 'Medium' "$ahc modified $((Get-Item -LiteralPath $ahc).LastWriteTime): review new modules, handlers and machineKey entries" }
-        $mk = (Select-String -LiteralPath $ahc -Pattern 'machineKey' -SimpleMatch -ErrorAction SilentlyContinue | Measure-Object).Count
-        if ($mk) { Add-Finding 'machineKey in applicationHost.config' 'Info' 'Explicit machine keys defined: rotate them if this server shows any High finding.' }
-    } catch { Add-Finding 'IIS config' 'Info' "Could not parse $ahc : $($_.Exception.Message)" }
+    } catch { $cfg = $null; $cfgError = $_.Exception.Message }
+}
+# Collected during the single web-root walk below: staged-data candidates (sections 6 and 9e) and web.config files (9c).
+$stageExt = '.zip', '.7z', '.rar', '.gz', '.cab', '.txt', '.bak', '.sql', '.csv', '.xml', '.json', '.dat', '.tmp', '.config'
+$staged = New-Object System.Collections.Generic.List[object]
+$webConfigs = New-Object System.Collections.Generic.List[string]
+if (-not $OnlyIisLogs) {   # IIS config inspection + web-shell scan are host inspection
+if ($cfg) {
+    foreach ($vd in $cfg.SelectNodes('//virtualDirectory')) { if ($vd.physicalPath) { $webRoots.Add([Environment]::ExpandEnvironmentVariables($vd.physicalPath)) } }
+    # IIS-module persistence (Field Effect, SRA): native modules outside Windows / Program Files, or a config changed in the window
+    foreach ($gm in $cfg.SelectNodes('//globalModules/add')) {
+        $img = [Environment]::ExpandEnvironmentVariables([string]$gm.image)
+        if ($img -and $img -notmatch ('^' + [regex]::Escape($env:SystemDrive) + '\\(Windows|Program Files)')) { Add-Finding 'IIS native module' 'Medium' "$($gm.name): $img" }
+    }
+    if ((Get-Item -LiteralPath $ahc).LastWriteTime -ge $Since) { Add-Finding 'IIS config changed' 'Medium' "$ahc modified $((Get-Item -LiteralPath $ahc).LastWriteTime): review new modules, handlers and machineKey entries" }
+    $mk = (Select-String -LiteralPath $ahc -Pattern 'machineKey' -SimpleMatch -ErrorAction SilentlyContinue | Measure-Object).Count
+    if ($mk) { Add-Finding 'machineKey in applicationHost.config' 'Info' 'Explicit machine keys defined: rotate them if this server shows any High finding.' }
+} elseif ($cfgError) {
+    Add-Finding 'IIS config' 'Info' "Could not parse $ahc : $cfgError"
 } else {
     Add-Finding 'IIS config' 'Info' "$ahc not found (IIS not installed, or 32-bit PowerShell)."
 }
@@ -1146,6 +1286,8 @@ $webRoots = $webRoots | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | S
 foreach ($r in $webRoots) { Add-Finding 'Web root scanned' 'Info' $r }
 foreach ($r in $webRoots) {
     foreach ($f in Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue) {
+        if ($f.Name -eq 'web.config') { $webConfigs.Add($f.FullName) }
+        elseif ($f.CreationTime -ge $Since -and $f.Extension -in $stageExt) { $staged.Add($f) }
         if ($f.Name -eq 'zz_probe.txt') { Add-Finding 'Write probe file' 'High' $f.FullName; continue }
         if ($f.Extension -notin '.aspx', '.ashx', '.asmx', '.asax', '.ascx', '.config', '.dll', '.cshtml') { continue }
         $new = ($f.CreationTime -ge $Since -or $f.LastWriteTime -ge $Since)
@@ -1178,6 +1320,7 @@ if ($LogPath) {
     }
 } else {
     $logDirs = $logDirs | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
+    if ($cfgError) { $logNotes.Add("IIS config not readable ($cfgError): only the default log folders were scanned") }
 }
 $logFiles = @()
 foreach ($ld in $logDirs) {
@@ -1187,30 +1330,38 @@ foreach ($ld in $logDirs) {
 }
 Add-Finding 'Logs scanned' 'Info' "$($logFiles.Count) log file(s) in: $($logDirs -join '; ')"
 if ($logNotes.Count) { Add-Finding 'Log traversal notes' 'Info' ($logNotes -join '; ') }
-# Staged files in the web root (host mode only), collected so the single log pass below can spot HTTP read-back of them.
-$stageExt = '.zip', '.7z', '.rar', '.gz', '.cab', '.txt', '.bak', '.sql', '.csv', '.xml', '.json', '.dat', '.tmp', '.config'
-$staged = @()
-if (-not $OnlyIisLogs) {
-    $staged = @(foreach ($r in $webRoots) { Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue |
-        Where-Object { $_.CreationTime -ge $Since -and $_.Extension -in $stageExt -and $_.Name -ne 'web.config' } })
-}
 # One structured pass over all logs: raw-line patterns, attacker-IP summary, staged read-back and NEM-HTTP rules.
+# $staged (host mode only) comes from the web-root walk in section 5, so the pass can spot HTTP read-back of those files.
 if ($logFiles.Count) { [void](Invoke-IisLogScan -Files $logFiles -Since $Since -Staged $staged) }
 
 if (-not $OnlyIisLogs) {   # event-log + live-state host inspection
 # ================================================================= 7. Event logs: process creation, PowerShell, file audit
 Write-Section '7. Event logs (4688, Sysmon, PowerShell, 4663)'
-$ShellChild = '\\(cmd|powershell|pwsh|whoami|certutil|findstr|reg|curl|net|net1|ipconfig|systeminfo|tasklist|hostname|netsh|schtasks|csc|bitsadmin|mshta|rundll32|wmic|nltest|arp|ping|ver|cscript|wscript|netstat|route|appcmd|aspnet_regiis)\.exe$'
-$CompilerShell = '\\(vbc|csc)\.exe$'   # a compiler that starts a shell is not normal on a web server (SRA)
+# Each event log is read once. While it is read, three things are collected for section 9: harvest-command hits (9b),
+# outbound connections and cloud-metadata access (9e). A command line is kept only if it matched a harvest pattern.
+$harvestHits = @{}
+function Add-HarvestHit([datetime]$Time, [string]$Src, [string]$Text, [bool]$Web) {
+    if (-not $Text) { return }
+    foreach ($cat in $Harvest.Keys) {
+        if ($Text -match $Harvest[$cat]) {
+            if (-not $harvestHits.ContainsKey($cat)) { $harvestHits[$cat] = New-Object System.Collections.Generic.List[object] }
+            $harvestHits[$cat].Add([pscustomobject]@{ Time = $Time; Src = $Src; Text = $Text; Web = $Web })
+        }
+    }
+}
+$Private = '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|0\.0\.0\.0|::1$|fe80:|fc|fd)'
+$outbound = @{}
+$metadataHits = New-Object System.Collections.Generic.List[string]
 $n4688 = 0
 foreach ($e in Get-Evt -LogName 'Security' -Id 4688) {
     $n4688++
     $d = Get-EvtData $e
     $parent = [string]$d['ParentProcessName']; $cl = [string]$d['CommandLine']; $img = [string]$d['NewProcessName']
     if ($cl -match $SelfRx) { continue }
-    if ($parent -match '\\w3wp\.exe$' -or $cl -match $CmdRegex) {
-        $sev = if ($cl -match $CmdRegex -or $img -match $ShellChild) { 'High' } else { 'Medium' }
-        Add-Finding 'Process (4688)' $sev ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $parent, $img, $cl)
+    $web = ($parent -match '\\w3wp\.exe$')
+    Add-HarvestHit $e.TimeCreated '4688' $cl $web
+    if ($web -or $cl -match $CmdRegex) {
+        Add-Finding 'Process (4688)' (Get-WebChildSeverity $img $cl) ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $parent, $img, $cl)
         $HostProcessSignals.Add([pscustomobject]@{ TimeUtc = $e.TimeCreated.ToUniversalTime(); Image = $img; Source = '4688' })
     } elseif ($parent -match $CompilerShell -and $img -match '\\(cmd|powershell|pwsh)\.exe$') {
         Add-Finding 'Compiler started a shell (4688)' 'Medium' ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $parent, $img, $cl)
@@ -1223,31 +1374,51 @@ foreach ($e in Get-Evt -LogName 'Microsoft-Windows-Sysmon/Operational' -Id 1, 3,
     switch ($e.Id) {
         1 {
             if ($d['CommandLine'] -match $SelfRx) { continue }
-            if ($d['ParentImage'] -match '\\w3wp\.exe$' -or $d['CommandLine'] -match $CmdRegex) {
-                $sev = if ($d['CommandLine'] -match $CmdRegex -or $d['Image'] -match $ShellChild) { 'High' } else { 'Medium' }
-                Add-Finding 'Sysmon process' $sev ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $d['ParentImage'], $d['Image'], $d['CommandLine'])
+            $web = ($d['ParentImage'] -match '\\w3wp\.exe$')
+            Add-HarvestHit $e.TimeCreated 'Sysmon' ([string]$d['CommandLine']) $web
+            if ($web -or $d['CommandLine'] -match $CmdRegex) {
+                Add-Finding 'Sysmon process' (Get-WebChildSeverity ([string]$d['Image']) ([string]$d['CommandLine'])) ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $d['ParentImage'], $d['Image'], $d['CommandLine'])
                 $HostProcessSignals.Add([pscustomobject]@{ TimeUtc = $e.TimeCreated.ToUniversalTime(); Image = [string]$d['Image']; Source = 'Sysmon' })
             } elseif ($d['ParentImage'] -match $CompilerShell -and $d['Image'] -match '\\(cmd|powershell|pwsh)\.exe$') {
                 Add-Finding 'Compiler started a shell (Sysmon)' 'Medium' ("{0} | parent={1} | {2} | {3}" -f $e.TimeCreated, $d['ParentImage'], $d['Image'], $d['CommandLine'])
             }
         }
-        3 { if ($d['DestinationIp'] -match "^$IpRegex$") { Add-Finding 'Sysmon network to IoC IP' 'High' ("{0} | {1} -> {2}:{3}" -f $e.TimeCreated, $d['Image'], $d['DestinationIp'], $d['DestinationPort']) } }
+        3 {
+            $img = [string]$d['Image']; $dst = [string]$d['DestinationIp']
+            if ($dst -match "^$IpRegex$") { Add-Finding 'Sysmon network to IoC IP' 'High' ("{0} | {1} -> {2}:{3}" -f $e.TimeCreated, $img, $dst, $d['DestinationPort']) }
+            # Outbound connections from IIS and the tools attackers launch from it; reported in section 9e.
+            if ($img -match '\\(w3wp|powershell|pwsh|cmd|certutil|curl|bitsadmin|svchost|winsvc|zoom|rundll32|regsvr32|mshta)\.exe$' -and -not ($img -match '\\svchost\.exe$' -and $img -match '\\(System32|SysWOW64)\\')) {
+                if ($dst -eq '169.254.169.254') { $metadataHits.Add("$($e.TimeCreated) $img -> 169.254.169.254 (instance credentials may be stolen; review cloud audit logs)") }
+                elseif ($dst -notmatch $Private) { $k = "$img -> $($dst):$($d['DestinationPort'])"; if (-not $outbound.ContainsKey($k)) { $outbound[$k] = $e.TimeCreated } }
+            }
+        }
         22 { if ($d['QueryName'] -match $DomainRegex) { Add-Finding 'Sysmon DNS to IoC domain' 'High' ("{0} | {1} -> {2}" -f $e.TimeCreated, $d['Image'], $d['QueryName']) } }
     }
 }
 
-# PowerShell script block logging (excluding this script's own blocks)
+# PowerShell script block logging. This version's own blocks are recognised by content and skipped. Blocks of an earlier
+# version cannot be verified that way: they are recognised by the old marker words and COUNTED in one Info line instead
+# of being skipped, because a foreign script can carry the same words.
+$selfText = Get-SquashedText ([string]$MyInvocation.MyCommand.ScriptBlock)
 $psEvents = @(Get-Evt -LogName 'Microsoft-Windows-PowerShell/Operational' -Id 4104 -EndTime $ScriptStart)
-$selfIds = @{}
-foreach ($e in $psEvents) { $d = Get-EvtData $e; if ($d['ScriptBlockText'] -match 'NEMESIIS-HUNT-SELF|Add-Finding') { $selfIds[$d['ScriptBlockId']] = $true } }
+$legacyIds = @{}
+foreach ($e in $psEvents) { $d = Get-EvtData $e; if ($d['ScriptBlockText'] -match 'NEMESIIS-HUNT-SELF|Add-Finding') { $legacyIds[[string]$d['ScriptBlockId']] = $true } }
+$legacyTimes = New-Object System.Collections.Generic.List[datetime]
 foreach ($e in $psEvents) {
     $d = Get-EvtData $e
-    if ($selfIds.ContainsKey($d['ScriptBlockId']) -or $d['Path'] -match $SelfRx) { continue }
     $t = [string]$d['ScriptBlockText']
-    if ($t -match $CmdRegex -or $t -match 'Net\.WebClient.*DownloadString|IEX\s*\(') {
+    if (Test-SelfScriptBlock $t $selfText) { continue }
+    $ioc = ((Test-CmdIoc $t) -or $t -match 'Net\.WebClient.*DownloadString|IEX\s*\(')
+    if ($legacyIds.ContainsKey([string]$d['ScriptBlockId'])) { if ($ioc) { $legacyTimes.Add($e.TimeCreated) }; continue }
+    Add-HarvestHit $e.TimeCreated '4104' $t $false
+    if ($ioc) {
         $snip = $t; if ($snip.Length -gt 400) { $snip = $snip.Substring(0, 400) + '...' }
         Add-Finding 'PowerShell script block (4104)' 'High' ("{0} | {1}" -f $e.TimeCreated, ($snip -replace '\s+', ' '))
     }
+}
+if ($legacyTimes.Count) {
+    $lt = @($legacyTimes | Sort-Object)
+    Add-Finding 'PowerShell script block (4104)' 'Info' "$($lt.Count) script block(s) between $($lt[0]) and $($lt[-1]) carry this tool's marker words but are not this version's code. Expected if another version of the tool ran in that period; they were not rated. A foreign script can carry the same words, so review them if the tool was not run then."
 }
 
 # 4663: w3wp reading WinSxS default.aspx (high fidelity for the public exploit; needs file auditing)
@@ -1329,38 +1500,17 @@ foreach ($td in $tempDirs) {
     }
 }
 
-# --- 9b. Commands that harvested keys, config or credentials (4688, Sysmon 1, PowerShell 4104)
-$Harvest = [ordered]@{
-    'ASP.NET machine keys'       = $MachineKeyRx
-    'IIS/.NET config files'      = '(type|copy|more|Get-Content|findstr).*(applicationHost|administration|redirection)\.config|metabase\.xml|(type|copy|Get-Content).*\\(machine|web|aspnet)\.config'
-    'Stored secrets search'      = 'findstr\s+/si.*(password|secret|connectionString|api_?key|token)'
-    'Cloud instance credentials' = '169\.254\.169\.254|metadata\.google\.internal|latest/api/token|metadata/identity'
-    'Wi-Fi profiles'             = 'wlan\s+show\s+profile'
-    'Winlogon / env secrets'     = 'CurrentVersion\\Winlogon|Get-ChildItem\s+env:|\[Environment\]::GetEnvironmentVariables'
-    'Domain discovery'           = 'net1?(\.exe)?\s+(user|group|view)\s+.*/domain|nltest'
-    'Credential dumping'         = 'lsass|procdump|comsvcs(\.dll)?.*MiniDump|sekurlsa|reg(\.exe)?\s+save\s+.*\\(sam|security|system)\b|ntds\.dit'
-    'Archiving / staging'        = 'Compress-Archive|\b7z(a)?(\.exe)?\s+a\b|rar(\.exe)?\s+a\b|makecab|tar(\.exe)?\s+-?c'
-    'Upload out'                 = 'UploadFile|UploadString|UploadData|Invoke-WebRequest.*-Method\s+(Post|Put)|Invoke-RestMethod.*-Method\s+(Post|Put)|curl(\.exe)?.*\s(-T|--upload-file|-F|--data|-d)\s'
-}
-$cmdLines = New-Object System.Collections.Generic.List[object]
-foreach ($e in Get-Evt -LogName 'Security' -Id 4688) {
-    $d = Get-EvtData $e; $cmdLines.Add([pscustomobject]@{ Time = $e.TimeCreated; Src = '4688'; Text = [string]$d['CommandLine'] })
-}
-foreach ($e in Get-Evt -LogName 'Microsoft-Windows-Sysmon/Operational' -Id 1) {
-    $d = Get-EvtData $e; $cmdLines.Add([pscustomobject]@{ Time = $e.TimeCreated; Src = 'Sysmon'; Text = [string]$d['CommandLine'] })
-}
-foreach ($e in Get-Evt -LogName 'Microsoft-Windows-PowerShell/Operational' -Id 4104 -EndTime $ScriptStart) {
-    $d = Get-EvtData $e
-    if (($selfIds -and $selfIds.ContainsKey($d['ScriptBlockId'])) -or $d['ScriptBlockText'] -match 'NEMESIIS-HUNT-SELF|Add-Finding') { continue }
-    $cmdLines.Add([pscustomobject]@{ Time = $e.TimeCreated; Src = '4104'; Text = [string]$d['ScriptBlockText'] })
-}
+# --- 9b. Commands that harvested keys, config or credentials (4688, Sysmon 1, PowerShell 4104).
+# The hits were collected while the event logs were read in section 7 (the patterns are $Harvest, near the top).
 foreach ($cat in $Harvest.Keys) {
-    $hits = @($cmdLines | Where-Object { $_.Text -and $_.Text -notmatch $SelfRx -and $_.Text -match $Harvest[$cat] })
-    if (-not $hits.Count) { continue }
-    Add-Finding "Harvest: $cat" 'High' "$($hits.Count) command(s). First seen $(($hits | Sort-Object Time | Select-Object -First 1).Time)"
-    foreach ($h in $hits | Sort-Object Time | Select-Object -First 5) {
+    if (-not $harvestHits.ContainsKey($cat)) { continue }
+    $hits = @($harvestHits[$cat] | Sort-Object Time)
+    $sev = Get-HarvestSeverity $cat ([bool]@($hits | Where-Object { $_.Web }).Count)
+    $note = if ($sev -eq 'High') { '' } else { ' Not started by the web server process: check whether this is routine administration.' }
+    Add-Finding "Harvest: $cat" $sev "$($hits.Count) command(s). First seen $($hits[0].Time).$note"
+    foreach ($h in $hits | Select-Object -First 5) {
         $t = $h.Text -replace '\s+', ' '; if ($t.Length -gt 300) { $t = $t.Substring(0, 300) + '...' }
-        Add-Finding "Harvest: $cat" 'High' "$($h.Time) [$($h.Src)] $t"
+        Add-Finding "Harvest: $cat" $sev "$($h.Time) [$($h.Src)] $t"
     }
 }
 
@@ -1368,7 +1518,7 @@ foreach ($cat in $Harvest.Keys) {
 $cfgFiles = @()
 foreach ($fw in 'Framework', 'Framework64') { foreach ($v in 'v2.0.50727', 'v4.0.30319') {
     $cfgFiles += "$env:windir\Microsoft.NET\$fw\$v\Config\machine.config", "$env:windir\Microsoft.NET\$fw\$v\Config\web.config", "$env:windir\Microsoft.NET\$fw\$v\aspnet.config" } }
-foreach ($r in $webRoots) { $cfgFiles += @(Get-ChildItem -LiteralPath $r -Recurse -File -Force -Filter web.config -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) }
+$cfgFiles += $webConfigs.ToArray()   # collected during the single web-root walk in section 5
 foreach ($c in ($cfgFiles | Select-Object -Unique)) {
     if (-not (Test-Path -LiteralPath $c)) { continue }
     # Compatibility overrides that can switch off the December fix's protections (TrustedSec): an enabled one needs a look
@@ -1396,7 +1546,7 @@ foreach ($e in Get-Evt -LogName 'Application' -Id 1316) {
 }
 
 # --- 9e. Evidence of data leaving the server
-# Staged data in web roots (copied there to download over HTTP). $staged was collected in section 6 for the log pass.
+# Staged data in web roots (copied there to download over HTTP). $staged was collected during the web-root walk in section 5.
 foreach ($s in $staged) { Add-Finding 'Possible staged data in web root' 'Medium' "$($s.FullName) ($([math]::Round($s.Length/1KB)) KB, created $($s.CreationTime))" }
 # Archives / large dumps in Temp
 foreach ($td in $tempDirs) {
@@ -1410,19 +1560,8 @@ foreach ($td in $tempDirs) {
 # Attacker-IP summary, staged-file read-back, sc-bytes coverage and NEM-HTTP rules are produced by the single
 # structured log pass in section 6 (Invoke-IisLogScan), so the logs are not scanned again here.
 
-# Outbound connections from IIS and the tools attackers launch from it (Sysmon 3)
-$Private = '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|0\.0\.0\.0|::1$|fe80:|fc|fd)'
-$outbound = @{}
-foreach ($e in Get-Evt -LogName 'Microsoft-Windows-Sysmon/Operational' -Id 3) {
-    $d = Get-EvtData $e
-    if ($d['Image'] -notmatch '\\(w3wp|powershell|pwsh|cmd|certutil|curl|bitsadmin|svchost|winsvc|zoom|rundll32|regsvr32|mshta)\.exe$') { continue }
-    if ($d['Image'] -match '\\svchost\.exe$' -and $d['Image'] -match '\\(System32|SysWOW64)\\') { continue }
-    $dst = [string]$d['DestinationIp']
-    if ($dst -eq '169.254.169.254') { Add-Finding 'Cloud metadata access' 'High' "$($e.TimeCreated) $($d['Image']) -> 169.254.169.254 (instance credentials may be stolen; review cloud audit logs)"; continue }
-    if ($dst -match $Private) { continue }
-    $k = "$($d['Image']) -> $($dst):$($d['DestinationPort'])"
-    if (-not $outbound.ContainsKey($k)) { $outbound[$k] = $e.TimeCreated }
-}
+# Outbound connections from IIS and the tools attackers launch from it (Sysmon 3), collected in section 7.
+foreach ($m in $metadataHits) { Add-Finding 'Cloud metadata access' 'High' $m }
 foreach ($k in $outbound.Keys) { Add-Finding 'Outbound from IIS/attacker tool (Sysmon)' 'Medium' "$k first $($outbound[$k])" }
 
 # Windows Firewall log (only if logging allowed connections is on)
@@ -1464,30 +1603,36 @@ Write-Section 'Telemetry coverage'
 # IIS W3C and HTTPERR come from the single log pass above; a source with 0 in-window events is not the same as one not read.
 $w3cFiles  = @($logFiles | Where-Object { $_.Name -notlike 'httperr*' })
 $herrFiles = @($logFiles | Where-Object { $_.Name -like 'httperr*' })
-Set-Coverage 'IIS W3C logs' $(if ($w3cFiles.Count) { 'Successfully inspected' } elseif ($logDirs.Count) { 'No relevant events' } else { 'Not available' }) "$($w3cFiles.Count) file(s) in window"
-Set-Coverage 'HTTPERR logs' $(if ($herrFiles.Count) { 'Successfully inspected' } elseif ($logDirs.Count) { 'No relevant events' } else { 'Not available' }) "$($herrFiles.Count) file(s) in window"
-if ($logNotes.Count) { Set-Coverage 'Log traversal' 'Read failed' ($logNotes -join '; ') }
+# As in 1.x, reading no log file at all is a gap. HTTPERR being absent on its own is normal.
+Set-Coverage 'IIS W3C logs' $(if ($w3cFiles.Count) { 'Successfully inspected' } elseif ($logFiles.Count) { 'No relevant events' } else { 'Not available' }) "$($w3cFiles.Count) file(s) in window"
+Set-Coverage 'HTTPERR logs' $(if ($herrFiles.Count) { 'Successfully inspected' } else { 'Not available' }) "$($herrFiles.Count) file(s) in window" -Optional
+$gapNotes = @($logNotes | Where-Object { Test-LogNoteIsGap $_ })
+if ($gapNotes.Count) { Set-Coverage 'Log traversal' 'Read failed' ($gapNotes -join '; ') }
+if ($script:LogReadIssues.Count) { Set-Coverage 'IIS log reading' 'Read failed' "$($script:LogReadIssues.Count) file(s) not read in full: $(($script:LogReadIssues | Select-Object -First 5) -join '; ')" }
 if ($OnlyIisLogs) {
     foreach ($src in 'Security 4688 process events', 'Sysmon process telemetry', 'PowerShell 4104 logs', 'File auditing (4663)', 'Defender detection history', 'Temporary ASP.NET Files', 'IIS configuration', 'Registry (patch state, keys)') {
         Set-Coverage $src 'Not available' 'skipped in -OnlyIisLogs mode'
     }
 } else {
-    $s = Get-LogState 'Security' 4688;                                 Set-Coverage 'Security 4688 process events' $s.State $(if ($s.Detail) { $s.Detail } else { "$n4688 event(s); 0 can also mean process auditing is off" })
-    $s = Get-LogState 'Microsoft-Windows-Sysmon/Operational' @(1, 3);  Set-Coverage 'Sysmon process telemetry' $s.State $s.Detail
-    $s = Get-LogState 'Microsoft-Windows-PowerShell/Operational' 4104; Set-Coverage 'PowerShell 4104 logs' $s.State $s.Detail
+    # As in 1.x, no process-creation event in the window is a gap: process auditing is then (almost certainly) off.
+    $s = Get-LogState 'Security' 4688
+    if ($s.State -eq 'No relevant events') { $s = [pscustomobject]@{ State = 'Not configured'; Detail = "0 process-creation events since $($Since.ToString('yyyy-MM-dd')): process auditing is probably off" } }
+    Set-Coverage 'Security 4688 process events' $s.State $(if ($s.Detail) { $s.Detail } else { "$n4688 event(s)" })
+    $s = Get-LogState 'Microsoft-Windows-Sysmon/Operational' @(1, 3);  Set-Coverage 'Sysmon process telemetry' $s.State $s.Detail -Optional
+    $s = Get-LogState 'Microsoft-Windows-PowerShell/Operational' 4104; Set-Coverage 'PowerShell 4104 logs' $s.State $s.Detail -Optional
     $s = Get-LogState 'Security' 4663;                                 Set-Coverage 'File auditing (4663)' $s.State $s.Detail
     try { [void](Get-MpThreatDetection -ErrorAction Stop); Set-Coverage 'Defender detection history' 'Successfully inspected' }
-    catch { Set-Coverage 'Defender detection history' 'Not available' 'Defender cmdlets unavailable (other AV, or not elevated)' }
+    catch { Set-Coverage 'Defender detection history' 'Not available' 'Defender cmdlets unavailable (other AV, or not elevated)' -Optional }
     $aspTmp = @('Framework64', 'Framework' | ForEach-Object { $fw = $_; 'v4.0.30319', 'v2.0.50727' | ForEach-Object { "$env:windir\Microsoft.NET\$fw\$_\Temporary ASP.NET Files" } }) | Where-Object { Test-Path -LiteralPath $_ }
-    Set-Coverage 'Temporary ASP.NET Files' $(if (@($aspTmp).Count) { 'Successfully inspected' } else { 'Not available' }) "$(@($aspTmp).Count) dir(s)"
-    Set-Coverage 'IIS configuration' $(if (Test-Path -LiteralPath $ahc) { 'Successfully inspected' } else { 'Not available' }) $ahc
+    Set-Coverage 'Temporary ASP.NET Files' $(if (@($aspTmp).Count) { 'Successfully inspected' } else { 'Not available' }) "$(@($aspTmp).Count) dir(s)" -Optional
+    Set-Coverage 'IIS configuration' $(if ($cfg) { 'Successfully inspected' } elseif ($cfgError) { 'Read failed' } else { 'Not available' }) $(if ($cfgError) { "$ahc : $cfgError" } else { $ahc }) -Optional
     Set-Coverage 'Registry (patch state, keys)' $(if (Test-Path 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP') { 'Successfully inspected' } else { 'Not available' }) ''
 }
 foreach ($k in $script:Coverage.Keys) {
     $c = $script:Coverage[$k]
     $col = if ($c.State -eq 'Successfully inspected') { 'Green' } elseif ($c.State -eq 'No relevant events') { 'Gray' } else { 'Yellow' }
     Write-Host ("  {0,-30} {1}{2}" -f $c.Source, $c.State, $(if ($c.Detail) { " - $($c.Detail)" } else { '' })) -ForegroundColor $col
-    $et = if ($script:CoverageGapStates -contains $c.State) { 'CoverageGap' } else { 'Context' }
+    $et = if ($c.Gap) { 'CoverageGap' } else { 'Context' }
     Add-Finding ("Coverage: {0}" -f $c.Source) 'Info' ("{0}{1}" -f $c.State, $(if ($c.Detail) { " - $($c.Detail)" } else { '' })) -EvidenceType $et
 }
 
@@ -1504,10 +1649,10 @@ if ($Json) {
 $cnt = Get-FindingCounts $Findings
 $high = $cnt.High; $med = $cnt.Medium
 Write-Host ("Indicators - High: {0}   Medium: {1}   Exposure (patch/config): {2}   Report: {3}" -f $high, $med, $cnt.Exposure, $csv) -ForegroundColor Cyan
-# Gaps are derived from the coverage table above: any source that could not be inspected limits confidence.
+# Gaps are derived from the coverage table above: a source that should have been readable and was not limits confidence.
 $gaps = @()
 if (-not $isAdmin) { $gaps += 'not elevated' }
-foreach ($c in $script:Coverage.Values) { if ($script:CoverageGapStates -contains $c.State) { $gaps += ("{0} ({1})" -f $c.Source, $c.State) } }
+foreach ($c in $script:Coverage.Values) { if ($c.Gap) { $gaps += ("{0} ({1})" -f $c.Source, $c.State) } }
 if ($gaps) { Write-Host ('Coverage gaps: ' + ($gaps -join '; ') + '. Findings may be missing; an exit code of 3 reflects limited coverage, not a verdict.') -ForegroundColor Yellow }
 if ($high) {
     Write-Host @'
