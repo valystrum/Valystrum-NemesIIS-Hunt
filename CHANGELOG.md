@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-12
+
+### Added
+- `NEM-SHELL-001` (Hudson Rock): a web file new or changed in the window, or a compiled file in `Temporary ASP.NET Files`, that contains both `x64proc=` and `x64os=` (High / Moderate). These are reply fields of a web shell that one operator placed under `/owa/auth` and `/Citrix/StoreWeb`.
+- README: a response step to remove web shells only after patching and rotating the keys. The same operator checked its shells every few minutes and put back any that were gone.
+
 ## [2.2.0] - 2026-12-12
 
 ### Added

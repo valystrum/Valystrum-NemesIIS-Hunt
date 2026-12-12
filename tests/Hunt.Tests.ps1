@@ -1832,3 +1832,22 @@ Describe 'HoneyLabs honeypot report' {
         Test-LeadingDotDotError $Msg | Should -Be $Hit
     }
 }
+
+Describe 'Hudson Rock: web shell from an exposed operator workspace (NEM-SHELL-001)' {
+    # The shell answers with identity=, domain=, user=, machine=, ..., x64proc=, x64os= (Hudson Rock, 2026-12-12).
+    It 'finds the reply fields in <Case>' -ForEach @(
+        @{ Case = 'ASCII source'; Bytes = [Text.Encoding]::ASCII.GetBytes('Response.Write("identity=" + id + "&proc=w3wp:" + pid + "&x64proc=" + p + "&x64os=" + o)') }
+        @{ Case = 'UTF-16 strings in a compiled DLL'; Bytes = [Text.Encoding]::Unicode.GetBytes('x64proc=|x64os=') }
+        @{ Case = 'UTF-16 at an odd offset'; Bytes = (@([byte]0) + [Text.Encoding]::Unicode.GetBytes('x64os= ... x64proc=')) }
+    ) {
+        Test-IdentityShell $Bytes | Should -BeTrue
+    }
+    It 'needs both fields: <Case>' -ForEach @(
+        @{ Case = 'x64proc= alone'; Text = 'var s = "x64proc=" + p;' }
+        @{ Case = 'x64os= alone'; Text = 'var s = "x64os=" + o;' }
+        @{ Case = 'no equals signs'; Text = 'Environment.Is64BitProcess x64proc x64os' }
+        @{ Case = 'an ordinary page'; Text = '<%@ Page Language="C#" %><html><body>Hello</body></html>' }
+    ) {
+        Test-IdentityShell ([Text.Encoding]::ASCII.GetBytes($Text)) | Should -BeFalse
+    }
+}
