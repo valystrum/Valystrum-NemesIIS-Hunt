@@ -119,7 +119,9 @@ $IocIPs = @(
     # SOCRadar: staging and payload server it examined
     '198.211.100.122',
     # N-able MDR (first-hand, 2026-12-09/10): two exploitation sources and a repeated-connection target of the Python implant
-    '64.176.59.221','23.94.252.94','68.164.5.179'
+    '64.176.59.221','23.94.252.94','68.164.5.179',
+    # Bitdefender CSV (rows seen 2026-12-10/11) and Huntress CSV (nms_stage.exe C2): more payload hosts
+    '87.118.88.159','132.243.166.7','193.239.166.54','194.36.178.241'
 )
 # END GENERATED IOC IPs
 # BEGIN GENERATED IOC Domains (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
@@ -129,7 +131,9 @@ $IocDomains = @(
     'un.info.np','pub-9156483da38d45109355f96a7ae12cc1.r2.dev',
     'webcast-lou-operating-fellowship.trycloudflare.com','friend-longest-interested-clients.trycloudflare.com',
     # N-able MDR (first-hand, 2026-12-10): host the embedded Python implant connects to
-    'proxy2.plexmex1bcd.tech'
+    'proxy2.plexmex1bcd.tech',
+    # Bitdefender (first-hand, 2026-12-11): payload host and attacker-created OSS bucket
+    'neme.excellentboy.xyz','exoticamart.oss-ap-southeast-1.aliyuncs.com'
 )
 # END GENERATED IOC Domains
 # BEGIN GENERATED IOC Hashes (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
@@ -190,6 +194,11 @@ $IocHashes = @{
     # N-able MDR (first-hand, 2026-12-09)
     '4f14d3ba90654680292653715e6ce5995b5f5cc7a66a9c7520b3be39ffe5c918' = 'svhost.exe loader (N-able)'
     'b4e7a8e32430b0b23844318ee88e34e5a7c2faa1cb632852d1fb4556fe3ae5c7' = 'unpacked RAT, bots/register-poll-result C2 (N-able)'
+    # Bitdefender CSV (2026-12-10/11) and Huntress CSV (rows added after 2026-12-11)
+    'd245e274640e14121fed06ae492cae09832a07cf156deb44690796f75e37ba08' = 'Chrome-111.exe miner loader from 87.118.88.159 (Bitdefender)'
+    '1124fd548bb00538ffc65f1f4c90bbf61adee6f029abb3190b52a507576fb943' = 'v.exe (VMware.exe) from 132.243.166.7 (Bitdefender)'
+    '802d0178d4577b71094561bf590cb682c0fb4fcb8d5797e6ad4c2ade4f23edb9' = '1.ps1 from 45.86.68.64 (Huntress)'
+    '65fd3e98119cdbbc9d47e6c521e35f3f382fadad31a3053bc019bdbf57ad687a' = 'nms_stage.exe (Huntress)'
 }
 # END GENERATED IOC Hashes
 # December 8, 2026 .NET Framework fixes, from Microsoft's MSRC update guide (CVE-2026-142748, revision 2.1).
