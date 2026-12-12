@@ -4,8 +4,8 @@ Read-only PowerShell hunt script for **CVE-2026-142748 ("NemesIIS")**, the pre-a
 remote code execution vulnerability in classic ASP.NET on the .NET Framework, reachable through IIS.
 
 The script checks a Windows IIS server for signs of exploitation, persistence, data exfiltration
-and stolen ASP.NET machine keys, using indicators published by Field Effect, Rapid7, Huntress, Sophos, Acronis, Bitdefender and others
-(December 9–11, 2026; the full list is in [docs/SOURCES.md](docs/SOURCES.md)). It changes nothing on the server. Its only output is a CSV report (and, with `-Json`, a JSON report beside it).
+and stolen ASP.NET machine keys, using indicators published by Field Effect, Rapid7, Huntress, Sophos, Acronis, Bitdefender, N-able, Microsoft, HoneyLabs and others
+(December 9–12, 2026; the full list is in [docs/SOURCES.md](docs/SOURCES.md)). It changes nothing on the server. Its only output is a CSV report (and, with `-Json`, a JSON report beside it).
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -27,9 +27,9 @@ see [CONTRIBUTING.md](CONTRIBUTING.md).
 | Exploited | Yes. CISA KEV since December 9, 2026. Mass exploitation reported from December 9. |
 
 A single unauthenticated HTTP request can run code as the IIS application pool identity
-(`w3wp.exe`). Observed follow-on activity includes web shells, ASP.NET machine-key theft,
+(`w3wp.exe`). Observed follow-on activity includes web shells, IIS module backdoors, ASP.NET machine-key theft,
 credential and cloud-token harvesting, Cobalt Strike, the TDGate RAT, cryptominers and
-attempted ransomware.
+ransomware (360 reports Weaxor encrypting a compromised server).
 
 **Patching does not remove an attacker who is already in, and does not invalidate stolen
 machine keys.** Patch, then hunt.
@@ -48,12 +48,12 @@ machine keys.** Patch, then hunt.
 | 1 | Patch status | `System.Web.dll` build against Microsoft's fixed builds, fix KBs, pending restart, Windows Server 2012 (no fix), Windows revision against the CVE-2026-105519 fix |
 | 2 | Windows services | New services (7045/4697), services running from Temp/ProgramData, fake `svchost.exe`, unsigned binaries, hash matches |
 | 3 | Persistence | `WinComponent` / `WinUpdate` / `WinWatchdog` / `MicrosoftEdgeUpdateTask<hex>` tasks, Run keys (incl. app pool hives; `WinComponent`, `WinHealthMonitor`), Startup folders, new accounts (`svc_iis*`), Defender exclusions, Defender detections since `-Since` |
-| 4 | Dropped files | `winsvc.exe`, `svc.exe`, `gp.exe`, `p.ps1`, `s.b64`, `o_xxxxxx.txt`, `n<12 hex>.txt`, Weaxor `.wxx` files, … in Temp, ProgramData, `C:\Users\Public`; Weaxor `svchost.<random>.exe` in System32 (`NEM-RANSOM-001`) |
+| 4 | Dropped files | `winsvc.exe`, `svc.exe`, `gp.exe`, `p.ps1`, `s.b64`, `o_xxxxxx.txt`, `n<12 hex>.txt`, `nem_probe.txt`, `client_console.exe`, `PotatoRun.exe`, `WebGrease.Ext.dll`, Weaxor `.wxx` files, … in Temp, ProgramData, `C:\Users\Public`; Weaxor `svchost.<random>.exe` in System32 (`NEM-RANSOM-001`) |
 | 5 | Web shells | `w<8 hex>.aspx`, `_vti_<6 hex>.aspx`, `svc_<6>.aspx`, `zz_probe.txt`, `sh.aspx` (rated with Office Web Apps roots and `srv.exe`, `NEM-ARTEX-003`), new/changed web files containing command-execution code, in every IIS site path; new native IIS modules |
-| 6 | IIS / HTTPERR logs | One structured streaming pass over each W3C and HTTPERR log: attacker IPs, Unicode quotes in the URL path (decoded/encoded/`?` form), WinSxS `default.aspx`, `...` segments, long URLs, VB source and cookieless URLs, plus the behavioural `NEM-HTTP-*` rules and, where a site logs it, the `X-Cmd` implant header (`NEM-HTTP-008`). Can run offline over collected logs with `-LogPath` |
+| 6 | IIS / HTTPERR logs | One structured streaming pass over each W3C and HTTPERR log: attacker IPs, Unicode quotes in the URL path (decoded/encoded/`?` form), WinSxS `default.aspx`, `...` segments, long URLs, VB source and cookieless URLs, plus the behavioural `NEM-HTTP-*` rules and, where a site logs them, the exploit and implant headers (`NEM-HTTP-008`), and a command in the `c` query parameter. Can run offline over collected logs with `-LogPath` |
 | 7 | Event logs | Commands spawned by `w3wp.exe` and by compilers (4688, Sysmon), PowerShell script blocks (4104), file audit (4663), cleared event logs and Defender switched off (`NEM-RANSOM-003`), SQL Server starting a shell or switching on `xp_cmdshell` (`NEM-SQL-001`). Host rules: AD discovery section labels (`NEM-AD-001`), ARTEX execution markers (`NEM-ARTEX-001`), the `w3wp.exe` -> `vbc.exe` -> `App_Web` -> command chain (`NEM-ARTEX-002`), RAT markers (`NEM-RAT-001`) |
 | 8 | Live state | Children of `w3wp.exe`, the `System.Web` build each worker has loaded, odd modules in `w3wp.exe`, connections to IoC IPs, DNS cache, hosts file |
-| 9 | Exfiltration & stolen keys | Key dump files, AD discovery output files (`o`, `e`), harvesting commands (incl. Vault searches, domain shares, the Azure Arc identity endpoint, potato tools: `NEM-ARTEX-004`; shadow copy deletion and service, log and defence tampering: `NEM-RANSOM-002`), machine keys to rotate, ViewState forgery (1316), data returned to attacker IPs, staged files, outbound connections, BITS, exploit code left in `Temporary ASP.NET Files`, compatibility overrides that disable the fix; related suspicious requests correlated into sequences (`NEM-CORR-001`) |
+| 9 | Exfiltration & stolen keys | Key dump files, AD discovery output files (`o`, `e`), harvesting commands (incl. Vault searches, domain shares, the Azure Arc identity endpoint, potato tools: `NEM-ARTEX-004`; shadow copy deletion and service, log and defence tampering: `NEM-RANSOM-002`), machine keys to rotate, ViewState forgery (1316), the ASP.NET traversal error (1309), data returned to attacker IPs, staged files, outbound connections, BITS, exploit code left in `Temporary ASP.NET Files`, compatibility overrides that disable the fix; related suspicious requests correlated into sequences (`NEM-CORR-001`) |
 
 The full indicator list is in [docs/IOCS.md](docs/IOCS.md). **Where every indicator comes from, how it was
 checked, and where the sources disagree is in [docs/SOURCES.md](docs/SOURCES.md).**
@@ -186,13 +186,15 @@ The report never contains secret values, only which kind of secret was found and
 - The indicators from the 360 report (Weaxor and Sorry ransomware cases) are third-party and were not independently
   verified. Its three scanner IPs on cloud and mobile ranges are Low confidence with an expiry date and report Medium / Low
   on their own. 360 saw mostly HTTP 500 responses on a compromised host: a 500 does not mean an attempt failed.
+- The HoneyLabs indicators come from its own honeypots. 57 of its 70 addresses only sent exploit or marker checks, mostly
+  from DigitalOcean and Google Cloud: they are Low confidence with an expiry date and report Medium / Low on their own.
 - Fixed builds and KBs come from Microsoft's MSRC update guide. Windows Server 2012 / 2012 R2 have
   no fix; the script reports them as unpatchable.
 - Defender detection history is only as complete as Defender's own retention, and it needs the Defender cmdlets (and an elevated session for the full list). Any detection since `-Since` is reported as Medium, whether or not it relates to NemesIIS.
 - File-name matches are reported by name alone. For the generic name `install.ps1`, a file that is old or validly signed (for example Lenovo's installer) is Medium, and the finding names the signer. An unsigned file created or changed inside the window is High. A signature only says who signed the file, so still check the content before acting.
 - Commands that look like harvesting (config reads, secret searches, archiving, uploads, domain discovery, cloud metadata) are matched on every command on the host, so backup, monitoring and admin scripts match too. They are High only when `w3wp.exe` started them, otherwise Medium; machine-key, credential-dumping and potato privilege-escalation commands are always High. Domain discovery (`whoami /groups`, `net user /domain`, ...), domain share access, Vault searches and the Azure Arc endpoint are Info unless `w3wp.exe` started them: running them is never on its own a sign of compromise.
 - `NEM-ARTEX-002` links the compiler, the `App_Web` assembly and the command by parent process id and time, so the link is inferred, not proven. It needs process-creation events with command lines (4688 with command-line logging, or Sysmon); the `App_Web` stage comes from file times, because image-load events are not read. Without command lines in 4688 events the coverage table reports `Not configured`.
-- The `X-Cmd`, `X-P`, `X-Marker` and `X-NT` headers are only visible when a site logs them as custom fields, which is rare. Add them in IIS logging (as request headers, and `X-Marker` / `X-NT` also as response headers) to see the next attempt. The coverage table then says `Not configured`: no finding is not a clean result. The `X-Bot-Secret` header is sent by the RAT to its server, so it can only show up in command lines and script blocks on this host, not in IIS logs.
+- The `X-Cmd`, `X-P`, `X-Marker`, `X-NT`, `X-C`, `X-F`, `X-S` and `X-Implant-Token` headers are only visible when a site logs them as custom fields, which is rare. Add them in IIS logging (as request headers, and `X-Marker`, `X-NT` and `X-NemesIIS` also as response headers) to see the next attempt. The coverage table then says `Not configured`: no finding is not a clean result. The `X-Bot-Secret` header is sent by the RAT to its server, so it can only show up in command lines and script blocks on this host, not in IIS logs.
 - The ARTEX markers and `ARTEX-P5-` strings are reported as execution markers, never as attribution: they can be imitated.
 - The tool skips its own PowerShell script blocks (4104) by comparing them with its own source. Blocks left by another version of the tool cannot be verified that way: they are counted in one Info line, not rated. A script that imitates the tool's marker words ends up in that line too, so review it if the tool was not run in that period.
 - Memory-only implants (for example a module injected into `w3wp.exe`) leave little for a script to
@@ -213,7 +215,7 @@ tests/Hunt.Tests.ps1              Pester tests (parsing, regexes, IIS log analys
 tests/Tools.Tests.ps1             Pester tests for the catalogue tools
 data/indicators.json              IOC catalogue (development only; the script does not read it)
 tools/Sync-Iocs.ps1               validates the catalogue, checks or regenerates the script's IoC blocks
-tools/Test-IocFreshness.ps1       lists indicators due for review (24 h / 72 h / 7 days by category)
+tools/Test-IocFreshness.ps1       lists indicators due for review (24 h / 72 h / 7 days by category, or past `expires`)
 docs/IOCS.md                      indicators of compromise with sources
 docs/SOURCES.md                   every source, how it was checked, where sources disagree
 .github/workflows/ci.yml          PSScriptAnalyzer, catalogue sync check, Pester on Windows

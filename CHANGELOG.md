@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-12
+
 ### Added
 - Indicators and checks from the 360 report on the Weaxor (a Mallox rebrand) and Sorry ransomware cases. Third-party, not independently verified: the WeChat page could not be read automatically, so the values come from a summary of it.
   - Seven IPs. The three scanners on cloud and mobile ranges (47.94.191.186, 47.76.167.113, 111.55.75.72) are Low confidence with an expiry date and report Medium / Low on their own.
@@ -15,7 +17,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   - `NEM-RANSOM-002`: shadow copy and backup deletion (High from any parent) and database service stop, log clearing, Defender switched off and the High performance power plan (High from `w3wp.exe`, Medium otherwise).
   - `NEM-RANSOM-003`: cleared event logs (System 104, Security 1102; High when two or more logs are cleared within 10 minutes) and Defender protection switched off (5001, 5010, 5012).
   - `NEM-SQL-001`: SQL Server starting a shell (`xp_cmdshell`), and `xp_cmdshell`, OLE automation or CLR switched on (Application 15457).
+- Indicators and checks from the HoneyLabs honeypot report (first-hand; 10,980 exploit requests from 100 addresses up to 2026-12-12 12:15 UTC), checked against the page and its CSV export.
+  - 70 IPs. 13 hosted a payload or C2 or ran commands after the exploit (Moderate); 57 only sent exploit or marker checks, mostly from DigitalOcean and Google Cloud (Low, expiry 2027-01-10, Medium / Low on their own).
+  - Domains `aic2.fuckapt.com` (dropper host), `mine.c3pool.com` and `pool.supportxmr.com` (pools of a dropped XMRig) and `files.catbox.moe` (public file host: Medium / Low on its own).
+  - SHA-256 of the XMRig dropped as `C:\Windows\Temp\svchost.exe` and of `WebGrease.Ext.dll`, an HTTP-module backdoor.
+  - User-Agents `nemesiis-go`, `nemesiis-cve-2026-142748-poc`, `nemesiis-9619` and `Sploitus.agency/1.0` (`NEM-HTTP-007`), and the `X-C`, `X-F`, `X-S`, `X-Implant-Token` and `X-NemesIIS` headers when logged as custom fields (`NEM-HTTP-008`).
+  - Temp files `client_console.exe`, `PotatoRun.exe(.b64)`, `nem_probe.txt`, `nn.txt`, `nms<digits>.txt`, `WebGrease.Ext.dll`; command markers `echo NMS-<12 hex>`, `echo RCEM:` and the miner's wallet; any `*potato*.exe` counts as a privilege-escalation tool (`NEM-ARTEX-004`).
+  - Compiled exploit code with the split marker `NEMESIIS-R` + `CE:`, `SPLOITUS-RCE:` or `_useLegacyPathHandling`; `AppContextSwitches` reflection in a logged URL; a command in the `c` query parameter (Medium).
+  - Application 1309 "Cannot use a leading .. to exit above the top directory" (one summary: Medium / Low, High when a listed IP sent it).
 - Catalogue: an optional `expires` date (`tools/Test-IocFreshness.ps1` reports the record for review from that date on, whatever its category) and the `user_agent` type.
+
+### Changed
+- Command lines are matched after removing quotes and carets, which `cmd.exe` drops: `c"e""r""t""u""t""i""l"` and `c^e^r^t^u^t^i^l` were missed. Services, tasks, Run values and processes now use the same check as the event logs.
+- U+0085 (a Visual Basic line end) and the `%u2028`, `%u2029`, `%uff02` and `%u0085` forms count as exploit characters; `..` followed by a space before the slash counts as traversal.
+- `NEM-HTTP-007` matches any `nemesis-` or `nemesiis-` tool name, which also covers Rapid7's `NemesIIS-Killworld-Go/1.0` spelling.
 
 ## [2.1.2] - 2026-12-12
 
