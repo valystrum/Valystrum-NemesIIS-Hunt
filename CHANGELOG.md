@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- Indicators from rows added to the Bitdefender CSV (87.118.88.159, 132.243.166.7, neme.excellentboy.xyz, exoticamart OSS bucket, SHA-256 of `Chrome-111.exe` and `v.exe`) and the Huntress CSV (C2 193.239.166.54 and 194.36.178.241, SHA-256 of `nms_stage.exe` and `1.ps1`). Catalogue now 252 records.
+
 ## [2.1.1] - 2026-12-12
 
 ### Fixed
