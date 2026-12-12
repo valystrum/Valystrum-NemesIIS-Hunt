@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-12
+
 ### Added
 - Field Effect update 9 (2026-12-11 23:20 UTC), rule `NEM-AD-001`: the Active Directory discovery command run from `w3wp.exe` labels its output sections `~~D~~`, `~~DNS~~`, `~~W~~`, `~~DA~~`, `~~U~~`, `~~C~~`, `~~END~~`. Two or more labels in a process command line (4688, Sysmon), a script block (4104) or an `o` / `e` output file in Temp are High, with High confidence only under `w3wp.exe`. One label next to a discovery command is Medium. From an output file only the labels are reported, never the content.
 - Microsoft ARTEX guidance (2026-12-11): `NEM-ARTEX-001` execution markers (`artex-<number>`, and the existing `ARTEX-P5-`), never used as attribution; `NEM-ARTEX-002` the `w3wp.exe` -> `vbc.exe` -> `App_Web_*.dll` -> command chain, linked by parent process id and time, with each stage reported as observed, not observed or not observable; `NEM-ARTEX-003` `sh.aspx` in a web root, rated by how many of "new in the window", "Office Web Apps web root" and "`srv.exe` seen" agree; `NEM-ARTEX-004` Vault and connection-string searches, `IPC` / `NETLOGON` / `SYSVOL` access, the local Azure Arc identity endpoint and potato privilege-escalation tools.
