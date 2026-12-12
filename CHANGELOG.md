@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- Field Effect update 9 (2026-12-11 23:20 UTC), rule `NEM-AD-001`: the Active Directory discovery command run from `w3wp.exe` labels its output sections `~~D~~`, `~~DNS~~`, `~~W~~`, `~~DA~~`, `~~U~~`, `~~C~~`, `~~END~~`. Two or more labels in a process command line (4688, Sysmon), a script block (4104) or an `o` / `e` output file in Temp are High, with High confidence only under `w3wp.exe`. One label next to a discovery command is Medium. From an output file only the labels are reported, never the content.
+- Microsoft ARTEX guidance (2026-12-11): `NEM-ARTEX-001` execution markers (`artex-<number>`, and the existing `ARTEX-P5-`), never used as attribution; `NEM-ARTEX-002` the `w3wp.exe` -> `vbc.exe` -> `App_Web_*.dll` -> command chain, linked by parent process id and time, with each stage reported as observed, not observed or not observable; `NEM-ARTEX-003` `sh.aspx` in a web root, rated by how many of "new in the window", "Office Web Apps web root" and "`srv.exe` seen" agree; `NEM-ARTEX-004` Vault and connection-string searches, `IPC` / `NETLOGON` / `SYSVOL` access, the local Azure Arc identity endpoint and potato privilege-escalation tools.
+- N-able first-hand indicators: exploitation sources 64.176.59.221 and 23.94.252.94, the implant's host proxy2.plexmex1bcd.tech and its repeated-connection target 68.164.5.179, the `svhost.exe` loader and unpacked RAT hashes, the RAT owner GUID and `X-Bot-Secret` header (`NEM-RAT-001`), the `WinHealthMonitor` Run value, and the `X-Cmd` request header when a site logs it as a custom field (`NEM-HTTP-008`). 43.163.227.71 was already listed. The coverage table says when the header is not logged, so its absence is not read as clean.
+- IOC catalogue `data/indicators.json` (242 records: value, type, source, first seen, last verified, confidence, attribution, review state, rule id). `tools/Sync-Iocs.ps1` validates it (types, dates, https source URLs, duplicates, hash format, defanged values) and checks or regenerates the marked indicator blocks in the script; CI runs the check. `tools/Test-IocFreshness.ps1` lists indicators past their review interval (24 h exploitation sources and tunnel hosts, 72 h payload / C2 IPs, 7 days other domains; hashes and behaviour event-driven) and can mark them `NeedsReview`. It never removes an indicator. The script stays one self-contained file and never reads the catalogue.
+- Coverage: process-creation auditing without command lines is now reported as `Not configured`, because every command-line check is blind then.
+- Tests for every new rule (positive and negative), the catalogue tools, the exact report column order, hash matches (exact and one byte off), and static checks that the script calls no network or host-changing command and that the new regexes finish on hostile input.
+
+### Changed
+- Evidence types: `ConfirmedCompromiseEvidence` is renamed `ConfirmedArtifact` (no finding used it before) and is now used for hash matches (`NEM-HASH-001`): the file is a known malicious file, which does not show which vulnerability brought it.
+- Network indicators (`NEM-NET-001`): connections, DNS, hosts-file and firewall-log matches keep their severity but are reported at Moderate confidence; a match only on `filebin.net` is Medium / Low.
+- Domain discovery, domain share access, Vault searches and the Azure Arc endpoint started by anything other than `w3wp.exe` are Info (domain discovery was Medium). Started by `w3wp.exe` they stay High. Potato tools are always High.
+- Run-key indicator names report with Moderate confidence (`NEM-PERSIST-001`).
+
 ## [2.0.0] - 2026-12-12
 
 ### Added

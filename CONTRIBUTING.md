@@ -22,12 +22,21 @@ of this project. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Adding an indicator
 
-1. Add it to the IoC block at the top of `src/Valystrum-NemesIIS-Hunt.ps1`
-   (`$IocIPs`, `$IocDomains`, `$IocHashes` with a description, or the `$CmdRegex` list).
+1. IPs, domains and SHA-256 hashes: add a record to `data/indicators.json` (next free `IOC-` id; source URL,
+   source name, dates, category, confidence, attribution, `review_status` `Current`, rule id), then run
+   `.\tools\Sync-Iocs.ps1 -Write` to regenerate the marked blocks at the top of the script and
+   `.\tools\Sync-Iocs.ps1` to check. Do not edit those blocks by hand: CI fails when they differ from the
+   catalogue. Command-line or log patterns go in the `$CmdRegex` list or a rule; a catalogue record for them
+   (type `command_marker`, `registry_value`, `http_header`, `guid`) only checks that the value occurs in the script.
 2. Add a row to the right table in `docs/IOCS.md` with its context and source.
-3. Add a test case in `tests/Hunt.Tests.ps1` if it is a command-line or log pattern, including a
+3. Review: `.\tools\Test-IocFreshness.ps1` lists records past their review interval (exploitation sources and
+   tunnel hosts 24 h, payload and C2 IPs 72 h, other domains 7 days; hashes and behaviour only when new
+   information arrives). `-Update` marks them `NeedsReview`. After checking a source again, set
+   `last_verified` and `review_status`; use `Historical` to keep an old indicator for retrospective hunting, and
+   `Retired` only to take one out of the script.
+4. Add a test case in `tests/Hunt.Tests.ps1` if it is a command-line or log pattern, including a
    benign line that must **not** match.
-4. Add an entry under `Unreleased` in `CHANGELOG.md`.
+5. Add an entry under `Unreleased` in `CHANGELOG.md`.
 
 ## Adding or changing a check
 
