@@ -97,6 +97,13 @@ Describe 'Sync-Iocs: validation' {
         $r.Text | Should -Match 'in sync'
     }
 
+    It 'accepts an optional expires date and a user_agent record' {
+        $recs = BaseRecords | ForEach-Object { if ($_.id -eq 'IOC-0001') { $_['expires'] = '2027-01-10' }; $_ }
+        $recs = @($recs) + (New-Rec 'IOC-0060' 'user_agent' 'winhealthmonitor')
+        $r = Invoke-Sync (New-World -Records $recs)
+        $r.Exit | Should -Be 0 -Because $r.Text
+    }
+
     It 'rejects <Name>' -ForEach @(
         @{ Name = 'a missing field'; Message = "missing field\(s\): rule_id"; Mutate = { param($r) $r.Remove('rule_id') } }
         @{ Name = 'an extra field'; Message = 'unexpected field\(s\): note'; Mutate = { param($r) $r['note'] = 'x' } }
@@ -127,6 +134,8 @@ Describe 'Sync-Iocs: validation' {
         @{ Name = 'a domain with a trailing newline'; Message = 'leading or trailing white space'; Mutate = { param($r) $r.type = 'domain'; $r.value = "evil.example.com`n"; $r.category = 'c2_domain' } }
         @{ Name = 'a SHA-256 with a trailing newline'; Message = 'leading or trailing white space'; Mutate = { param($r) $r.type = 'sha256'; $r.value = ('c' * 64) + "`n" } }
         @{ Name = 'an id with a trailing space'; Message = 'leading or trailing white space'; Mutate = { param($r) $r.id = 'IOC-0099 ' } }
+        @{ Name = 'an expires that is not a date'; Message = 'expires .* not a valid'; Mutate = { param($r) $r['expires'] = 'soon' } }
+        @{ Name = 'an expires before first_seen'; Message = 'expires .* before first_seen'; Mutate = { param($r) $r['expires'] = '2026-11-01' } }
     ) {
         $bad = New-Rec 'IOC-0099' 'ipv4' '203.0.113.9'
         & $Mutate $bad
@@ -423,6 +432,22 @@ Describe 'Test-IocFreshness' {
         # a second run finds nothing more to do
         Get-Due $w ([datetime]'2026-12-18') -Update | Should -HaveCount 0
         [IO.File]::ReadAllText($w.Cat) | Should -Be $after
+    }
+
+    It 'lists a record once its expiry date has passed, whatever its category' {
+        $recs = @(
+            (New-Rec 'IOC-0001' 'ipv4' '192.0.2.1' -Over @{ category = 'exploitation_source'; last_verified = '2026-12-12'; expires = '2026-12-20' }),
+            (New-Rec 'IOC-0005' 'sha256' $script:HashA -Over @{ last_verified = '2026-12-12'; expires = '2026-12-20' })
+        )
+        $w = New-World -Records $recs
+        Get-Due $w ([datetime]'2026-12-12T12:00:00') | Should -HaveCount 0
+        Get-Due $w ([datetime]'2026-12-19T23:59:00') | Should -Be 'IOC-0001'   # the 24 h interval, not the expiry
+        $r = @(& $script:Fresh -Catalogue $w.Cat -Now ([datetime]'2026-12-20T00:01:00'))
+        @($r.Id | Sort-Object) | Should -Be @('IOC-0001', 'IOC-0005')
+        ($r | Where-Object Id -eq 'IOC-0005').Reason | Should -Be 'expired'
+        Get-Due $w ([datetime]'2026-12-20T00:01:00') -Update | Should -HaveCount 2
+        $status = @{}; (ConvertFrom-Json ([IO.File]::ReadAllText($w.Cat))) | ForEach-Object { $status[$_.id] = $_.review_status }
+        $status['IOC-0005'] | Should -Be 'NeedsReview'
     }
 
     It '-Update marks the due record when review_status comes before id' {

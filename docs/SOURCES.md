@@ -17,7 +17,8 @@ pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add
    update guide, not from vendor blogs. Where a vendor blog disagrees with MSRC, MSRC wins.
 2. **IPs, domains and hashes come only from first-hand vendor lists**: reports from a vendor
    that saw the activity or ran the malware. Every entry in
-   [IOCS.md](IOCS.md) names its source.
+   [IOCS.md](IOCS.md) names its source. The one exception is the 360 report below, added on request from a
+   summary and marked as not independently verified.
 3. **Behaviour checks need a vendor that observed or reproduced them.** A check backed by one
    vendor only is reported as **Medium**, not High.
 4. **Not used:** honeypot or scanner address lists, unvalidated lists the vendor itself calls
@@ -51,6 +52,20 @@ pages below for newer ones, and see [CONTRIBUTING.md](../CONTRIBUTING.md) to add
 | [SOCRadar: U.S. Government Hit by NemesIIS](https://socradar.io/blog/us-government-exploitation-nemesiis-cve-2026-142748/) (2026-12-11) | One staging and payload server it examined (198.211.100[.]122) and the SHA-256 of the privilege-escalation tools and the web shell dropper found on it. The exploit scripts, the other eight addresses "flagged by AI Threat Radar" and the host paths with random numbers were left out (see below) |
 | [N-able: NemesIIS, what we are seeing in the wild](https://www.n-able.com/blog/nemesiis-what-were-seeing-in-the-wild-what-we-did-and-are-doing-about-it) (2026-12-09, updated 2026-12-11; "what N-able MDR directly observed") | Exploitation sources 64.176.59[.]221 and 23.94.252[.]94; the Python implant's host proxy2.plexmex1bcd[.]tech and its repeated-connection target 68.164.5[.]179 (role not stated, so Moderate confidence); the `svhost.exe` loader and unpacked RAT hashes; the RAT owner GUID, `X-Bot-Secret` header and `bots/*` endpoints; the `X-Cmd` request header; the `WinHealthMonitor` Run value. 43.163.227[.]71:443 (beacon) was already listed from Sophos. The four public Ethereum RPC endpoints it names are real services and are not used (trust rule 4). N-able: "treat them as hunting leads, not a blocklist" |
 | [Microsoft Security: Critical ASP.NET and IIS vulnerabilities](https://www.microsoft.com/en-us/security/blog/2026/12/11/critical-asp-net-iis-vulnerabilities-exploitation-mitigation-microsoft-defender-guidance/) (2026-12-11) | Behaviour only, no IPs, domains or hashes: the ARTEX agentic framework and its `artex-<number>` execution marker (example `cmd /c echo artex-7421`), the `w3wp.exe` -> `vbc.exe` -> `App_Web_*.dll` -> command chain, `srv.exe` writing `sh.aspx` under an Office Web Apps web root, Vault and connection-string searches, `IPC` / `NETLOGON` / `SYSVOL` access, local Azure Arc identity endpoint probes, PrintSpoofer and GodPotato. The page gives no port for the Arc endpoint; the script uses the documented local endpoint `localhost:40342`. Its KQL queries were not read verbatim and are not used |
+
+## Third-party report, not independently verified
+
+| Source | Used for |
+|---|---|
+| [360 (Qihoo 360 antivirus team), WeChat article](https://mp.weixin.qq.com/s/fqHMaOJucLyu_Optu2w8JQ) (published about 2026-12-11/12) | Weaxor (a Mallox rebrand) and Sorry ransomware cases: seven IPs, the `nemesiis-exec` User-Agent, the `X-P`, `X-Cmd`, `X-Marker` and `X-NT` headers, probe files `n<12 hex>.txt`, `svchost.<random>.exe`, the `.wxx` extension and the ransomware's host behaviour. **The page sits behind WeChat's verification check and could not be read automatically. The values come from a summary of the article supplied by the maintainer on 2026-12-12 and were not compared with the original.** The scanner IPs on cloud and mobile ranges (47.94.191[.]186, 47.76.167[.]113, 111.55.75[.]72) are Low confidence with an expiry date (2027-01-10). The MD5 `c130b2232e6b2370bb7cc4ebbb370421` is documented, not matched (SHA-256 only). |
+
+360's timeline for one Weaxor victim: first probe (a file write) 2026-12-09 15:27; IIS trojan 23:27; SQL trojan (persistence,
+C2, database theft) 2026-12-10 00:25; from 08:00 an in-memory .NET assembly sent in the `X-P` header (Base64,
+`Reflection.Assembly.Load`, about 50 requests over 35 WinSxS paths); Cobalt Strike 16:00; encryption and log wiping
+16:01; database services stopped and files encrypted 16:06. The IIS logs showed mostly HTTP 500 responses although
+the host was compromised. 360 puts the ransom at about CNY 8,000-14,000 and advises not to pay (re-extortion is common).
+Hunting steps 360 suggests that the script cannot do offline: SQL Server jobs and stored procedures, and Cobalt Strike
+beacon persistence.
 
 ## Corroborating sources (behaviour, context)
 

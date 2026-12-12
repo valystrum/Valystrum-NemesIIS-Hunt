@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- Indicators and checks from the 360 report on the Weaxor (a Mallox rebrand) and Sorry ransomware cases. Third-party, not independently verified: the WeChat page could not be read automatically, so the values come from a summary of it.
+  - Seven IPs. The three scanners on cloud and mobile ranges (47.94.191.186, 47.76.167.113, 111.55.75.72) are Low confidence with an expiry date and report Medium / Low on their own.
+  - The `nemesiis-exec` User-Agent (`NEM-HTTP-007`), and the `X-P`, `X-Marker` and `X-NT` headers next to `X-Cmd` when a site logs them as custom fields (`NEM-HTTP-008`).
+  - Probe leftovers `n<12 hex>.txt` in Temp folders.
+  - `NEM-RANSOM-001`: a fake `svchost.<random>.exe` in System32 or SysWOW64, and `.wxx` files in Temp folders and web roots.
+  - `NEM-RANSOM-002`: shadow copy and backup deletion (High from any parent) and database service stop, log clearing, Defender switched off and the High performance power plan (High from `w3wp.exe`, Medium otherwise).
+  - `NEM-RANSOM-003`: cleared event logs (System 104, Security 1102; High when two or more logs are cleared within 10 minutes) and Defender protection switched off (5001, 5010, 5012).
+  - `NEM-SQL-001`: SQL Server starting a shell (`xp_cmdshell`), and `xp_cmdshell`, OLE automation or CLR switched on (Application 15457).
+- Catalogue: an optional `expires` date (`tools/Test-IocFreshness.ps1` reports the record for review from that date on, whatever its category) and the `user_agent` type.
+
 ## [2.1.2] - 2026-12-12
 
 ### Added

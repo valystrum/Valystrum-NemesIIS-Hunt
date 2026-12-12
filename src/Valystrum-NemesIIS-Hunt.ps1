@@ -121,7 +121,11 @@ $IocIPs = @(
     # N-able MDR (first-hand, 2026-12-09/10): two exploitation sources and a repeated-connection target of the Python implant
     '64.176.59.221','23.94.252.94','68.164.5.179',
     # Bitdefender CSV (rows seen 2026-12-10/11) and Huntress CSV (nms_stage.exe C2): more payload hosts
-    '87.118.88.159','132.243.166.7','193.239.166.54','194.36.178.241'
+    '87.118.88.159','132.243.166.7','193.239.166.54','194.36.178.241',
+    # 360 (third-party report, Weaxor and Sorry ransomware cases): initial access and PoC sources; the last three are
+    # scanners on shared or dynamic ranges, Low confidence with an expiry date in the catalogue
+    '103.96.1.40','103.96.1.50','157.254.222.237','95.137.214.89','111.55.75.72','47.94.191.186',
+    '47.76.167.113'
 )
 # END GENERATED IOC IPs
 # BEGIN GENERATED IOC Domains (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
@@ -469,13 +473,18 @@ $Harvest = [ordered]@{
     'Domain share access'        = '\\\\[^\\\s"'']+\\(ipc\$|netlogon|sysvol)(?![\w$])'
     'Azure Arc identity endpoint' = '(localhost|127\.0\.0\.1)(:|%3a)40342\b|\bIDENTITY_ENDPOINT\b|\bIMDS_ENDPOINT\b'
     'Privilege escalation tools' = 'printspoofer|godpotato|efspotato|printnotifypotato|juicypotato|sweetpotato|roguepotato'
+    # 360 (Weaxor): before and after encrypting, shadow copies and restore points are deleted and free space is wiped,
+    # database services are stopped, event logs cleared, protection switched off and the power plan set to High
+    # performance (NEM-RANSOM-002). Admins stop services and clear logs too: that category is High only from w3wp.exe.
+    'Shadow copy / backup deletion' = 'vssadmin(\.exe)?"?\s+(delete\s+shadows|resize\s+shadowstorage)|shadowcopy\s+delete|win32_shadowcopy.{0,200}\.delete\(|wbadmin(\.exe)?"?\s+delete\s+(catalog|systemstatebackup|backup)|bcdedit(\.exe)?"?.{0,100}recoveryenabled\s+no|cipher(\.exe)?"?\s+/w:|Disable-ComputerRestore'
+    'Service / log / defence tampering' = '\b(net1?|sc)(\.exe)?"?\s+(stop|config)\s+"?(mssql|sqlserveragent|sqlagent|sqlwriter|sqlbrowser|mysql|oracle|postgresql|mongodb|redis|windefend|wdnissvc|sense)|taskkill(\.exe)?.{0,100}(sqlservr|sqlagent|mysqld|oracle|postgres|mongod|redis-server|msmpeng)|wevtutil(\.exe)?"?\s+(cl|clear-log)\s|Clear-EventLog|Set-MpPreference.{0,200}-Disable(RealtimeMonitoring|BehaviorMonitoring|IOAVProtection|ScriptScanning|IntrusionPreventionSystem|BlockAtFirstSeen)|powercfg(\.exe)?"?\s+[/-](s|setactive)\s+(8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c|scheme_min)'
     'Credential dumping'         = 'lsass|procdump|comsvcs(\.dll)?.{0,400}MiniDump|sekurlsa|reg(\.exe)?\s+save\s+.{0,400}\\(sam|security|system)\b|ntds\.dit'
     'Archiving / staging'        = 'Compress-Archive|\b7z(a)?(\.exe)?\s+a\b|rar(\.exe)?\s+a\b|makecab|tar(\.exe)?\s+-?c'
     'Upload out'                 = 'UploadFile|UploadString|UploadData|Invoke-WebRequest.{0,400}-Method\s+(Post|Put)|Invoke-RestMethod.{0,400}-Method\s+(Post|Put)|curl(\.exe)?.{0,400}\s(-T|--upload-file|-F|--data|-d)\s'
 }
 # These patterns run on every command on the host, so backup, monitoring and admin scripts match them too. High only when
 # the web server process started the command, or for the two categories that are never routine.
-$HarvestAlwaysHigh = @('ASP.NET machine keys', 'Credential dumping', 'Privilege escalation tools')
+$HarvestAlwaysHigh = @('ASP.NET machine keys', 'Credential dumping', 'Privilege escalation tools', 'Shadow copy / backup deletion')
 # Everyday administration when a person runs it: only context unless the web server process started it. Running
 # whoami or net user is never on its own a sign of compromise.
 $HarvestContextOnly = @('Domain discovery', 'Domain share access', 'Secret store search (Vault)', 'Azure Arc identity endpoint')
@@ -485,7 +494,33 @@ function Get-HarvestSeverity([string]$Category, [bool]$FromWebProcess) {
 $HarvestRuleIds = @{
     'Secret store search (Vault)' = 'NEM-ARTEX-004'; 'Domain share access' = 'NEM-ARTEX-004'
     'Azure Arc identity endpoint' = 'NEM-ARTEX-004'; 'Privilege escalation tools' = 'NEM-ARTEX-004'
+    'Shadow copy / backup deletion' = 'NEM-RANSOM-002'; 'Service / log / defence tampering' = 'NEM-RANSOM-002'
 }
+# NEM-RANSOM-003: an event log cleared (System 104, Security 1102). Admins clear a log now and then; several different
+# logs cleared within ten minutes is what 360 saw Weaxor do right after encrypting.
+function Get-LogClearSeverity($Clears) {
+    $c = @($Clears | Sort-Object Time)
+    for ($i = 0; $i -lt $c.Count; $i++) {
+        for ($j = $i + 1; $j -lt $c.Count -and ($c[$j].Time - $c[$i].Time).TotalMinutes -le 10; $j++) {
+            if ($c[$j].Log -ne $c[$i].Log) { return 'High' }
+        }
+    }
+    'Medium'
+}
+# NEM-SQL-001 (360: Weaxor also planted a SQL trojan for persistence, C2 and database theft). SQL Server starting a shell is
+# xp_cmdshell (or an OLE / CLR procedure) running a command; switching those options on is the step before.
+function Test-SqlShellChild([string]$Parent, [string]$Image) {
+    $Parent -match '\\sqlservr\.exe$' -and $Image -match '\\(cmd|powershell|pwsh|cscript|wscript|mshta|rundll32|regsvr32|certutil|bitsadmin|curl)\.exe$'
+}
+function Test-SqlRiskyOption([string]$Text) {
+    $Text -match "'(xp_cmdshell|Ole Automation Procedures|clr enabled|external scripts enabled)'\s+changed from 0 to 1"
+}
+# File names dropped in Temp folders (section 4). n<12 hex>.txt: write-probe leftovers in the 360 cases.
+$TempNameRegex = '^(o_[A-Za-z0-9]{6}\.txt|KB\d+\.tmp|s\.b64|p\.ps1|svc\.exe|svchost\.exe|gp\.exe|iis2\.exe|nm-helper\.exe|winsvc\.exe|cve\.exe|nw\.exe|install\.ps1|zz_probe\.txt|nmx_[0-9a-fA-F]{8}\.txt|nem_[0-9a-fA-F]{8}\.txt|n[0-9a-fA-F]{12}\.txt|hdbnljaf.*|o|e|WINMM\.dll|zoom\.exe|config_oegzvp\.tmp|avkiller.*\.zip|a\.zip|b\.bat|b\.dat|netsrv\.exe|netsvc\.exe|m15\.dll|install-1\.bat)$'
+# 360 (Weaxor, a Mallox rebrand): the ransomware runs as System32\svchost.<random>.exe (svchost.Wbrqd.exe in the case 360
+# described) and encrypted files end in .wxx (NEM-RANSOM-001).
+$script:FakeSvchostRx = '^svchost\.[A-Za-z0-9]{3,12}\.exe$'
+$script:RansomExtRx = '\.wxx$'
 # File names that attackers used but that are also common for legitimate installers. On an old or validly signed file
 # the name alone is Medium. Published hashes are checked on the file either way.
 $GenericIocNames = @('install.ps1')
@@ -602,8 +637,12 @@ function Get-ShAspxRating([bool]$Recent, [bool]$OfficeWebApps, [bool]$SrvSeen) {
 # --- NEM-NET-001: a single network match is not corroborated (addresses change hands, services are shared), so it keeps
 # its severity with Moderate confidence. A match only on a public file-sharing service is Medium / Low.
 $SharedServiceDomains = @('filebin.net')
+# Scanner IPs on shared or dynamic infrastructure (cloud, mobile carrier), from 360: the catalogue marks them Low with an
+# expiry date. Alone they are Medium / Low like a file-sharing service. A test keeps this list equal to the catalogue.
+$SharedInfraIPs = @('47.94.191.186', '47.76.167.113', '111.55.75.72')
 function Get-NetIocRating([string]$Text) {
-    $specific = $Text -match $IpRegex
+    $specific = $false
+    foreach ($m in [regex]::Matches($Text, $IpRegex)) { if ($SharedInfraIPs -notcontains $m.Value) { $specific = $true; break } }
     if (-not $specific) {
         foreach ($m in [regex]::Matches($Text, $DomainRegex, 'IgnoreCase')) { if ($SharedServiceDomains -notcontains $m.Value.ToLowerInvariant()) { $specific = $true; break } }
     }
@@ -644,9 +683,11 @@ function ConvertTo-W3CTimestamp([string]$Date, [string]$Time) {
 $script:LogReadIssues = New-Object System.Collections.Generic.List[string]
 # Every #Fields: column name seen in this run, so the coverage table can say whether a custom header was logged at all.
 $script:LogFieldsSeen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-# N-able: an X-Cmd request header carries commands to the implant. Standard IIS logs do not record request headers; it is
-# only visible when the site logs it as a custom field (IIS 8.5+ enhanced logging, or advanced logging as cs(...)).
-$script:ImplantHeaderFields = @('x-cmd', 'cs(x-cmd)')
+# N-able: an X-Cmd request header carries commands to the implant. 360 (Weaxor and Sorry cases): X-P carries a Base64 .NET
+# assembly that is loaded in memory, X-Cmd a command for the PoC, and the injected code writes X-Marker or X-NT into the
+# response. Standard IIS logs record none of them; they are only visible when the site logs them as custom fields
+# (IIS 8.5+ enhanced logging, or advanced logging as cs(...) for a request header and sc(...) for a response header).
+$script:ImplantHeaderFields = @('x-cmd', 'cs(x-cmd)', 'x-p', 'cs(x-p)', 'x-marker', 'cs(x-marker)', 'sc(x-marker)', 'x-nt', 'cs(x-nt)', 'sc(x-nt)')
 function Get-ImplantHeaderValue($Fields, $Values) {
     foreach ($n in $ImplantHeaderFields) { $x = Get-W3CValue $Fields $Values $n; if ($x) { return $x } }
     ''
@@ -831,7 +872,7 @@ $script:RespTokens = @('httpcontext.current.response', 'response.headers', 'resp
 # Indicator-like words live in these variables, not inside the rule script blocks. Windows logs each rule block as its
 # own PowerShell event (4104), and a block that holds such a word would be reported by the next hunt as attacker code.
 $script:RespContextRx = 'response\.write|response\.addheader|response\.appendheader|x-nemesiis|x-marker'   # NEM-HTTP-003
-$script:ScannerUaRx = 'nemesis-killworld-go|nemesiis-cve-2026-142748-weaponized'                          # NEM-HTTP-007, community-observed
+$script:ScannerUaRx = 'nemesis-killworld-go|nemesiis-cve-2026-142748-weaponized|nemesiis-exec'            # NEM-HTTP-007, community-observed; nemesiis-exec: 360
 
 $script:NemRules = @(
     @{ Id = 'NEM-HTTP-001'; Title = 'VB.NET compilation injection'; Severity = 'Medium'; EvidenceType = 'ExploitationAttempt'; Confidence = 'Moderate'
@@ -895,7 +936,7 @@ $script:NemRules = @(
            # Community-observed only; User-Agents are trivially spoofed, so Low confidence and never used for attribution.
            if (Test-RxTimed $ua $ScannerUaRx) { @('scanner-user-agent') } else { @() }
        } }
-    @{ Id = 'NEM-HTTP-008'; Title = 'Implant control header in request (N-able)'; Severity = 'High'; EvidenceType = 'PostExploitationActivity'; Confidence = 'Moderate'
+    @{ Id = 'NEM-HTTP-008'; Title = 'Exploit or implant header logged (N-able, 360)'; Severity = 'High'; EvidenceType = 'PostExploitationActivity'; Confidence = 'Moderate'
        Test = {
            param($c)
            # Only when the site logs that request header as a custom field; any value counts, it is never shown.
@@ -1369,6 +1410,22 @@ try {
     }
     Add-Finding 'Defender detection' 'Info' "$($detections.Count) Defender detection(s) since $($Since.ToString('yyyy-MM-dd')). Defender keeps a limited history."
 } catch { Add-Finding 'Defender detection' 'Info' 'Defender detection history could not be read (not elevated, or another antivirus is in use).' }
+# NEM-RANSOM-003 (360: Weaxor clears the event logs and tampers with protection). Only the event-log service's own events.
+$clears = foreach ($e in @(Get-Evt -LogName 'System' -Id 104) + @(Get-Evt -LogName 'Security' -Id 1102)) {
+    if ($e.ProviderName -ne 'Microsoft-Windows-Eventlog') { continue }
+    $x = $null; try { $x = ([xml]$e.ToXml()).Event.UserData.LogFileCleared } catch { $x = $null }   # no name details; the clear still counts
+    $log = if ($e.Id -eq 1102) { 'Security' } elseif ($x -and $x.Channel) { [string]$x.Channel } else { 'unknown' }
+    $who = if ($x) { ("$($x.SubjectDomainName)\$($x.SubjectUserName)").Trim('\') } else { '' }
+    [pscustomobject]@{ Time = $e.TimeCreated; Log = $log; User = $who }
+}
+$clears = @($clears)
+if ($clears.Count) {
+    $list = ($clears | Sort-Object Time | Select-Object -First 20 | ForEach-Object { "$($_.Time) $($_.Log)$(if ($_.User) { " by $($_.User)" })" }) -join '; '
+    Add-Finding 'Event log cleared' (Get-LogClearSeverity $clears) "$($clears.Count) log clear(s): $list" -EvidenceType PostExploitationActivity -Confidence Moderate -RuleId 'NEM-RANSOM-003'
+}
+foreach ($e in Get-Evt -LogName 'Microsoft-Windows-Windows Defender/Operational' -Id 5001, 5010, 5012) {
+    Add-Finding 'Defender protection switched off' 'Medium' "$($e.TimeCreated) event $($e.Id): $(([string]$e.Message -split "`n")[0])" -EvidenceType PostExploitationActivity -Confidence Moderate -RuleId 'NEM-RANSOM-003'
+}
 
 # ================================================================= 4. Dropped files
 Write-Section '4. Dropped files and hashes'
@@ -1402,9 +1459,18 @@ $tempDirs = @("$env:windir\Temp")
 $tempDirs += @(Get-Item -Path "$env:SystemDrive\Users\*\AppData\Local\Temp" -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
 $tempDirs += @(Get-Item -Path "$env:windir\ServiceProfiles\*\AppData\Local\Temp" -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
 $tempDirs = $tempDirs | Where-Object { $_ } | Select-Object -Unique
-$TempNameRegex = '^(o_[A-Za-z0-9]{6}\.txt|KB\d+\.tmp|s\.b64|p\.ps1|svc\.exe|svchost\.exe|gp\.exe|iis2\.exe|nm-helper\.exe|winsvc\.exe|cve\.exe|nw\.exe|install\.ps1|zz_probe\.txt|nmx_[0-9a-fA-F]{8}\.txt|nem_[0-9a-fA-F]{8}\.txt|hdbnljaf.*|o|e|WINMM\.dll|zoom\.exe|config_oegzvp\.tmp|avkiller.*\.zip|a\.zip|b\.bat|b\.dat|netsrv\.exe|netsvc\.exe|m15\.dll|install-1\.bat)$'
+# 360: Weaxor runs from a fake svchost.<random>.exe next to the real one (NEM-RANSOM-001)
+foreach ($sd in "$env:windir\System32", "$env:windir\SysWOW64") {
+    foreach ($f in Get-ChildItem -LiteralPath $sd -Filter 'svchost.*.exe' -File -Force -ErrorAction SilentlyContinue) {
+        if ($f.Name -notmatch $FakeSvchostRx) { continue }
+        Add-Finding 'Fake svchost binary' 'High' "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime))" -EvidenceType PotentialExecutionArtifact -Confidence Moderate -RuleId 'NEM-RANSOM-001'
+        Test-FileIoc $f.FullName 'system folder'
+    }
+}
+$ransomFiles = New-Object System.Collections.Generic.List[string]   # *.wxx in Temp and web roots, reported after section 5
 foreach ($td in $tempDirs) {
     foreach ($f in Get-ChildItem -LiteralPath $td -Recurse -Depth 2 -File -Force -ErrorAction SilentlyContinue) {
+        if ($f.Name -match $RansomExtRx) { $ransomFiles.Add($f.FullName) }
         $recent = ($f.LastWriteTime -ge $Since -or $f.CreationTime -ge $Since)
         if ($f.Name -match $TempNameRegex -and ($recent -or $f.Extension -in '.exe', '.dll', '.ps1', '.b64')) {
             $signer = Get-GenericNameSigner $f
@@ -1466,6 +1532,7 @@ $webRoots = $webRoots | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | S
 foreach ($r in $webRoots) { Add-Finding 'Web root scanned' 'Info' $r }
 foreach ($r in $webRoots) {
     foreach ($f in Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue) {
+        if ($f.Name -match $RansomExtRx) { $ransomFiles.Add($f.FullName) }
         if ($f.Name -eq 'web.config') { $webConfigs.Add($f.FullName) }
         if ($f.Name -eq 'sh.aspx') { $shAspx.Add($f) }
         elseif ($f.CreationTime -ge $Since -and $f.Extension -in $stageExt) { $staged.Add($f) }
@@ -1541,6 +1608,10 @@ $srvSeen = $false   # srv.exe ran, or a command named sh.aspx (NEM-ARTEX-003)
 function Add-ProcessFinding([string]$Src, [datetime]$Time, [string]$Parent, [string]$Image, [string]$Cl, $ParentPid, $ProcessId) {
     $web = ($Parent -match '\\w3wp\.exe$')
     Add-HarvestHit $Time $Src $Cl $web
+    if (Test-SqlShellChild $Parent $Image) {
+        Add-Finding "SQL Server started a process ($Src)" 'High' ("{0} | parent={1} | {2} | {3}" -f $Time, $Parent, $Image, $Cl) -EvidenceType PostExploitationActivity -Confidence Moderate -RuleId 'NEM-SQL-001'
+        $HostProcessSignals.Add([pscustomobject]@{ TimeUtc = $Time.ToUniversalTime(); Image = $Image; Source = $Src })
+    }
     if ($Image -match '\\srv\.exe$' -or $Cl -match $ShAspxRefRx) { $script:srvSeen = $true }
     if (($web -or $Parent -match $CompilerShell -or $Image -match $CompilerShell) -and $procEvents.Count -lt 20000) {
         $procEvents.Add([pscustomobject]@{ Time = $Time; Image = $Image; ParentImage = $Parent; ParentPid = (ConvertTo-ProcessId $ParentPid); Pid = (ConvertTo-ProcessId $ProcessId); CommandLine = $Cl; Source = $Src })
@@ -1683,6 +1754,9 @@ Write-Section '9. Data exfiltration and stolen keys'
 
 if (-not $OnlyIisLogs) {   # 9a-9f are host inspection; 9g correlation (below) runs in every mode
 
+if ($ransomFiles.Count) {
+    Add-Finding 'Encrypted files (.wxx)' 'High' "$($ransomFiles.Count) file(s) with the Weaxor extension in Temp or web roots, for example $(($ransomFiles | Select-Object -First 3) -join '; ')" -EvidenceType PostExploitationActivity -Confidence High -RuleId 'NEM-RANSOM-001'
+}
 # --- 9a. Attacker output files that contain keys / config / secrets (Rapid7: these were read back by the attacker)
 $KeyRx = 'validationKey|decryptionKey|machineKey|AutoGenKey|connectionString|password|AWS_SECRET_ACCESS_KEY|@@[0-9a-fA-F]{10}:\d+:B@@|NEMESIIS\w*0[0-3]|S-1-5-82-'
 foreach ($td in $tempDirs) {
@@ -1709,7 +1783,8 @@ foreach ($cat in $Harvest.Keys) {
     $sev = Get-HarvestSeverity $cat ([bool]@($hits | Where-Object { $_.Web }).Count)
     $note = if ($sev -eq 'High') { '' } else { ' Not started by the web server process: check whether this is routine administration.' }
     $rid = [string]$HarvestRuleIds[$cat]
-    if ($rid) { $note += ' Behaviour Microsoft described in ARTEX intrusions; not attribution.' }
+    if ($rid -eq 'NEM-ARTEX-004') { $note += ' Behaviour Microsoft described in ARTEX intrusions; not attribution.' }
+    elseif ($rid -eq 'NEM-RANSOM-002') { $note += ' Ransomware preparation that 360 described for Weaxor; not attribution.' }
     Add-Finding "Harvest: $cat" $sev "$($hits.Count) command(s). First seen $($hits[0].Time).$note" -RuleId $rid
     foreach ($h in $hits | Select-Object -First 5) {
         $t = $h.Text -replace '\s+', ' '; if ($t.Length -gt 300) { $t = $t.Substring(0, 300) + '...' }
@@ -1746,6 +1821,15 @@ foreach ($e in Get-Evt -LogName 'Application' -Id 1316) {
         $sev = if ($ip -match "^$IpRegex$") { 'High' } else { 'Medium' }
         Add-Finding 'ViewState verification failed (1316)' $sev "$($e.TimeCreated) from $ip (forged-ViewState attempts with wrong/old key)" -RuleId $(if ($sev -eq 'High') { 'NEM-NET-001' } else { '' })
     }
+}
+
+# NEM-SQL-001: xp_cmdshell, OLE automation or CLR switched on (Application 15457, any SQL Server instance). The message
+# text is SQL Server's own; the event fields are added in case the message cannot be rendered.
+foreach ($e in Get-Evt -LogName 'Application' -Id 15457) {
+    $p = @($e.Properties | ForEach-Object { [string]$_.Value })
+    $t = [string]$e.Message
+    if ($p.Count -ge 3) { $t += " | Configuration option '$($p[0])' changed from $($p[1]) to $($p[2])" }
+    if (Test-SqlRiskyOption $t) { Add-Finding 'SQL Server option switched on' 'Medium' "$($e.TimeCreated) [$($e.ProviderName)] $(($t -split "`n")[0])" -EvidenceType PostExploitationActivity -Confidence Moderate -RuleId 'NEM-SQL-001' }
 }
 
 # --- 9e. Evidence of data leaving the server
@@ -1833,8 +1917,8 @@ $herrFiles = @($logFiles | Where-Object { $_.Name -like 'httperr*' })
 # As in 1.x, reading no log file at all is a gap. HTTPERR being absent on its own is normal.
 Set-Coverage 'IIS W3C logs' $(if ($w3cFiles.Count) { 'Successfully inspected' } elseif ($logFiles.Count) { 'No relevant events' } else { 'Not available' }) "$($w3cFiles.Count) file(s) in window"
 Set-Coverage 'HTTPERR logs' $(if ($herrFiles.Count) { 'Successfully inspected' } else { 'Not available' }) "$($herrFiles.Count) file(s) in window" -Optional
-# NEM-HTTP-008 needs the X-Cmd request header as a custom log field. Rarely logged; not logged means not checked, not clean.
-if ($w3cFiles.Count) { Set-Coverage 'IIS request header X-Cmd' (Get-ImplantHeaderCoverage $true) 'custom log field; when it is not logged, the implant header cannot be seen' -Optional }
+# NEM-HTTP-008 needs X-Cmd, X-P, X-Marker or X-NT as a custom log field. Rarely logged; not logged means not checked, not clean.
+if ($w3cFiles.Count) { Set-Coverage 'IIS exploit headers (X-Cmd, X-P, X-Marker, X-NT)' (Get-ImplantHeaderCoverage $true) 'custom log fields; when they are not logged, these headers cannot be seen' -Optional }
 $gapNotes = @($logNotes | Where-Object { Test-LogNoteIsGap $_ })
 if ($gapNotes.Count) { Set-Coverage 'Log traversal' 'Read failed' ($gapNotes -join '; ') }
 if ($script:LogReadIssues.Count) { Set-Coverage 'IIS log reading' 'Read failed' "$($script:LogReadIssues.Count) file(s) not read in full: $(($script:LogReadIssues | Select-Object -First 5) -join '; ')" }
