@@ -29,7 +29,8 @@ see [CONTRIBUTING.md](CONTRIBUTING.md).
 A single unauthenticated HTTP request can run code as the IIS application pool identity
 (`w3wp.exe`). Observed follow-on activity includes web shells, IIS module backdoors, ASP.NET machine-key theft,
 credential and cloud-token harvesting, Cobalt Strike, the TDGate RAT, cryptominers and
-ransomware (360 reports Weaxor encrypting a compromised server).
+ransomware (360 reports Weaxor encrypting a compromised server; Sophos found Weaxor samples on 22 servers,
+and Unit 42 saw a Mallox attempt blocked).
 
 **Patching does not remove an attacker who is already in, and does not invalidate stolen
 machine keys.** Patch, then hunt.
@@ -39,7 +40,7 @@ machine keys.** Patch, then hunt.
 | CVE | What | Fix | Status (MSRC) | What the script does |
 |---|---|---|---|---|
 | CVE-2026-105519 | IIS path-equivalence bypass of access rules; needs ASP.NET Forms authentication with path-based rules | Separate out-of-band Windows update, December 10 | Exploited | Compares the Windows revision with the fixed one and reports Medium if it is lower |
-| CVE-2026-145705 ("IIS2Bleed") | HTTP.sys memory read over HTTP/2 or HTTP/3 that can leak `web.config`, including an explicit machine key | December Windows cumulative update (also in the December 10 update) | Not exploited; a public proof of concept exists for the leak | Says so in the patch step. No detections: no vendor has published indicators |
+| CVE-2026-145705 ("IIS2Bleed") | HTTP.sys memory read over HTTP/2 or HTTP/3 that can leak `web.config`, including an explicit machine key | December Windows cumulative update (also in the December 10 update) | Not exploited; a public proof of concept exists for the leak | Says so in the patch step. No detection yet: Talos, Unit 42, Wiz and Elastic describe request patterns, but no IPs or hashes |
 
 ## What it checks
 

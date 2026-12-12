@@ -36,7 +36,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   2.2.1
+    Version:   2.2.2
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -61,7 +61,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ScriptStart = Get-Date
-$ScriptVersion = '2.2.1'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
+$ScriptVersion = '2.2.2'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
 $script:SuspiciousRequests = New-Object System.Collections.Generic.List[object]
 $script:HostProcessSignals = New-Object System.Collections.Generic.List[object]
 
@@ -74,7 +74,7 @@ if (-not [Environment]::Is64BitProcess -and [Environment]::Is64BitOperatingSyste
 # BEGIN GENERATED IOC IPs (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
 $IocIPs = @(
     # Rapid7: exploitation source IPs
-    '38.107.226.234','23.166.88.228','68.168.29.23','67.220.7.79','23.166.88.28','38.114.120.119',
+    '38.107.226.234','23.166.88.228','68.168.29.23','67.220.72.79','23.166.88.28','38.114.120.119',
     '38.91.106.108','38.75.137.171','68.168.29.21','23.166.88.129','169.197.142.15','67.220.73.34',
     '38.143.66.60','67.220.85.202','68.164.5.119','38.91.107.112',
     # Rapid7 update 2026-12-11: four more exploitation source IPs
@@ -256,7 +256,8 @@ function Get-FixedWebBuild35 {
     elseif ($OsBuild -le 17763) { [version]'2.0.50727.9077' }
     else { [version]'2.0.50727.9192' }
 }
-# December 10, 2026 out-of-band Windows fix for CVE-2026-105519 (a separate IIS bug), from MSRC revision 1.
+# December 10, 2026 out-of-band Windows fix for CVE-2026-105519 (a separate IIS bug), from MSRC. Revision 2
+# (2026-12-11) only added Visual Studio rows; the Windows builds below are unchanged.
 # Minimum Windows revision (UBR) per build. Server 2025 and Win11 24H2+ list a hotpatch fix first; the lower number is used.
 # shortcut: Server 2012 / 2012 R2 and Win11 23H2 have no MSRC row, so no check; revisit if MSRC adds them.
 function Get-FixedOsRevision {
@@ -467,7 +468,10 @@ $MachineKeyRx = 'AutoGenKey|c:"?machineKey|findstr.{0,400}machineKey|appcmd(\.ex
 # PATH, so the match is tied to a path token (starts with "/", stops at "?"). The same characters in a query string are
 # ordinary traffic (a search for text pasted from Word) and are left to the behavioural rules as one signal among others.
 # U+0085 (NEL) also ends a Visual Basic line; HoneyLabs' log search includes it and the %u forms.
-$QuoteRx = '(?<=\s)/[^\s?]*(?:%e2%80%9[cd]|%ef%bc%82|%e2%80%a[89]|%c2%85|%u(?:201[cd]|ff02|202[89]|0085)|[' + (([char[]](0x201C, 0x201D, 0xFF02, 0x2028, 0x2029, 0x85)) -join '') + '])|\s/:\S{0,3},1\)'
+# The same characters as mojibake: their UTF-8 bytes read as Windows-1252, as a log pipeline can leave them (OffSeq).
+$MojibakeQuotes   = @((-join [char[]](0xE2, 0x20AC, 0x153)), (-join [char[]](0xE2, 0x20AC, 0x9D)), (-join [char[]](0xEF, 0xBC, 0x201A)))
+$MojibakeLineSeps = @((-join [char[]](0xE2, 0x20AC, 0xA8)), (-join [char[]](0xE2, 0x20AC, 0xA9)), (-join [char[]](0xC2, 0x2026)))
+$QuoteRx = '(?<=\s)/[^\s?]*(?:%e2%80%9[cd]|%ef%bc%82|%e2%80%a[89]|%c2%85|%u(?:201[cd]|ff02|202[89]|0085)|' + ((@($MojibakeQuotes) + @($MojibakeLineSeps) | ForEach-Object { [regex]::Escape($_) }) -join '|') + '|[' + (([char[]](0x201C, 0x201D, 0xFF02, 0x2028, 0x2029, 0x85)) -join '') + '])|\s/:\S{0,3},1\)'
 $CmdRegex = "$CmdRegex|$MachineKeyRx|$IpRegex|$DomainRegex"
 $SelfRx = 'NemesIIS-Hunt|Hunt-NemesIIS'   # this script's own file name; never report it
 # IoC test for command and script text. The tool's own name is taken out first: its name contains "NemesIIS", so the
@@ -530,6 +534,15 @@ $HarvestRuleIds = @{
     'Secret store search (Vault)' = 'NEM-ARTEX-004'; 'Domain share access' = 'NEM-ARTEX-004'
     'Azure Arc identity endpoint' = 'NEM-ARTEX-004'; 'Privilege escalation tools' = 'NEM-ARTEX-004'
     'Shadow copy / backup deletion' = 'NEM-RANSOM-002'; 'Service / log / defence tampering' = 'NEM-RANSOM-002'
+}
+# NEM-AV-001: Microsoft Defender names for this campaign (Microsoft Security blog, 2026-12-11) and for IIS module
+# backdoors and web shells (Microsoft, 2022-07-26; Splunk "IIS Components"). The class names are not NemesIIS attribution.
+function Get-DefenderNameRating([string]$Name) {
+    if ($Name -match '^(Exploit:Script/IISNemes|Behavior:Win32/(SuspSharePointInstance|SharePointLoadShell))\b') { return @{ Sev = 'High'; Label = 'NemesIIS exploit, CVE-2026-142748' } }
+    if ($Name -match '^Exploit:(Win32/IISMemLeak|Script/IISLeak)\b') { return @{ Sev = 'Medium'; Label = 'IIS memory-leak exploit, CVE-2026-105519' } }
+    if ($Name -match '^(Backdoor:MSIL/(SuspIISModule|OWAStealer)|Behavior:Win32/SuspGacInstall)\b') { return @{ Sev = 'High'; Label = 'IIS module backdoor' } }
+    if ($Name -match '^(Backdoor:MSIL/(GodZillaMod|Godzela)|Trojan:Win32/WebShellTerminal)\b') { return @{ Sev = 'High'; Label = 'web shell' } }
+    @{ Sev = 'Medium'; Label = '' }
 }
 # NEM-RANSOM-003: an event log cleared (System 104, Security 1102). Admins clear a log now and then; several different
 # logs cleared within ten minutes is what 360 saw Weaxor do right after encrypting.
@@ -900,8 +913,9 @@ function Get-UrlFeatures([string]$Stem, [string]$Query) {
         HasEncodedSlash      = ($allLower -match '%2f')
         HasEncodedHash       = ($allLower -match '%23')
         HasEncodedSpace      = ($allLower -match '%20') -or $Query.Contains('+')
-        HasUnicodeQuote      = $decBoth.Contains($uQuoteL) -or $decBoth.Contains($uQuoteR) -or $decBoth.Contains($uFull)
-        HasUnicodeLineSep    = $decBoth.Contains($uLine) -or $decBoth.Contains($uPara) -or $decBoth.Contains($uNel)
+        # %uXXXX is left as is by the decoder, so it is matched in the encoded steps; mojibake in the decoded text.
+        HasUnicodeQuote      = $decBoth.Contains($uQuoteL) -or $decBoth.Contains($uQuoteR) -or $decBoth.Contains($uFull) -or ($allLower -match '%u(?:201[cd]|ff02)') -or @($MojibakeQuotes | Where-Object { $decBoth.Contains($_) }).Count -gt 0
+        HasUnicodeLineSep    = $decBoth.Contains($uLine) -or $decBoth.Contains($uPara) -or $decBoth.Contains($uNel) -or ($allLower -match '%u(?:202[89]|0085)') -or @($MojibakeLineSeps | Where-Object { $decBoth.Contains($_) }).Count -gt 0
         HasTraversal         = ($decBoth -match '\.\.[ \t]*[\\/]')   # ..%20/ too (a GitHub PoC, HoneyLabs)
         HasRepeatedTraversal = ([regex]::Matches($decBoth, '\.\.[ \t]*[\\/]').Count -ge 2)
         HasCookieless        = ($Stem -match '\([A-Za-z]\(')
@@ -1457,14 +1471,18 @@ try {
         Add-Finding 'Defender exclusion' $sev "$x$(if ($sev -eq 'Info') { ' (review: was it added by you?)' })"
     }
 } catch {}
-# Defender detection history (idea from PR #4). Threat names are not matched: any detection since $Since on a web server deserves a look.
+# Defender detection history (idea from PR #4). Any detection since $Since on a web server deserves a look (Medium);
+# names Microsoft gave this campaign and IIS backdoors are labelled and rated by Get-DefenderNameRating (NEM-AV-001).
 # shortcut: the Defender event log (1116) is not read when the cmdlets fail (another antivirus, not elevated); add it if people ask.
 try {
     $detections = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { $_.InitialDetectionTime -ge $Since })
     $threats = @(Get-MpThreat -ErrorAction SilentlyContinue)
     foreach ($d in $detections) {
         $threatName = ($threats | Where-Object ThreatID -eq $d.ThreatID | Select-Object -First 1).ThreatName
-        Add-Finding 'Defender detection' 'Medium' "$($d.InitialDetectionTime): $threatName (action succeeded: $($d.ActionSuccess)) $((@($d.Resources) | Select-Object -First 3) -join '; ')"
+        $r = Get-DefenderNameRating $threatName
+        $detail = "$($d.InitialDetectionTime): $threatName$(if ($r.Label) { " ($($r.Label))" }) (action succeeded: $($d.ActionSuccess)) $((@($d.Resources) | Select-Object -First 3) -join '; ')"
+        if ($r.Label) { Add-Finding 'Defender detection' $r.Sev $detail -Confidence Moderate -RuleId 'NEM-AV-001' }
+        else { Add-Finding 'Defender detection' $r.Sev $detail }
     }
     Add-Finding 'Defender detection' 'Info' "$($detections.Count) Defender detection(s) since $($Since.ToString('yyyy-MM-dd')). Defender keeps a limited history."
 } catch { Add-Finding 'Defender detection' 'Info' 'Defender detection history could not be read (not elevated, or another antivirus is in use).' }

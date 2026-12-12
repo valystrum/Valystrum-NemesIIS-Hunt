@@ -49,18 +49,18 @@
   },
   {
     "id": "IOC-0004",
-    "value": "67.220.7.79",
+    "value": "67.220.72.79",
     "type": "ipv4",
     "cve": "CVE-2026-142748",
     "category": "exploitation_source",
     "source_url": "https://www.rapid7.com/blog/post/etr-nemesiis-cve-2026-142748-critical-unauthenticated-remote-code-execution-in-microsoft-net-framework/",
     "source_name": "Rapid7",
     "first_seen": "2026-12-09",
-    "last_verified": "2026-12-11",
+    "last_verified": "2026-12-12",
     "confidence": "High",
     "attribution": "unattributed",
     "review_status": "Current",
-    "description": "Exploitation source IP",
+    "description": "Exploitation source IP (Rapid7 corrected it from 67.220.7.79 on 2026-12-11)",
     "rule_id": "NEM-NET-001"
   },
   {

@@ -1851,3 +1851,89 @@ Describe 'Hudson Rock: web shell from an exposed operator workspace (NEM-SHELL-0
         Test-IdentityShell ([Text.Encoding]::ASCII.GetBytes($Text)) | Should -BeFalse
     }
 }
+
+Describe '2.2.2 quick fixes' {
+    Context 'Rapid7 corrected one of its IPs on 2026-12-11' {
+        It 'matches 67.220.72.79 and no longer the mistyped 67.220.7.79' {
+            $IocIPs | Should -Contain '67.220.72.79'
+            $IocIPs | Should -Not -Contain '67.220.7.79'
+        }
+        It 'carries the corrected value in the catalogue' {
+            $cat = @((ConvertFrom-Json ([IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'data\indicators.json')))) | ForEach-Object { $_ })
+            @($cat | Where-Object value -eq '67.220.72.79' | Where-Object source_name -eq 'Rapid7').Count | Should -Be 1
+            @($cat | Where-Object value -eq '67.220.7.79').Count | Should -Be 0
+        }
+    }
+
+    Context 'Unicode quotes and separators as %u forms and as mojibake (OffSeq: "IIS can write mojibake")' {
+        BeforeAll {
+            # UTF-8 bytes read as Windows-1252: the garbled form a pipeline can leave in a log.
+            function Get-Mojibake([int]$CodePoint) { [Text.Encoding]::GetEncoding(1252).GetString([Text.Encoding]::UTF8.GetBytes([string][char]$CodePoint)) }
+        }
+        It 'sees a %u-encoded <Name> in the decoded features' -ForEach @(
+            @{ Name = 'left quote';     Stem = '/a%u201cb.aspx'; Prop = 'HasUnicodeQuote' }
+            @{ Name = 'right quote';    Stem = '/a%u201Db.aspx'; Prop = 'HasUnicodeQuote' }
+            @{ Name = 'fullwidth quote'; Stem = '/a%uff02b.aspx'; Prop = 'HasUnicodeQuote' }
+            @{ Name = 'line separator'; Stem = '/a%u2028b.aspx'; Prop = 'HasUnicodeLineSep' }
+            @{ Name = 'next line';      Stem = '/a%u0085b.aspx'; Prop = 'HasUnicodeLineSep' }
+        ) {
+            (Get-UrlFeatures $Stem '').$Prop | Should -BeTrue
+        }
+        It 'matches mojibake of U+<Hex> in the URL path' -ForEach @(
+            @{ Hex = '201C'; Prop = 'HasUnicodeQuote' }
+            @{ Hex = '201D'; Prop = 'HasUnicodeQuote' }
+            @{ Hex = 'FF02'; Prop = 'HasUnicodeQuote' }
+            @{ Hex = '2028'; Prop = 'HasUnicodeLineSep' }
+            @{ Hex = '2029'; Prop = 'HasUnicodeLineSep' }
+            @{ Hex = '0085'; Prop = 'HasUnicodeLineSep' }
+        ) {
+            $m = Get-Mojibake ([Convert]::ToInt32($Hex, 16))
+            "2026-12-12 10:00:00 10.0.0.5 GET /a${m}b.aspx - 80" | Should -Match $QuoteRx
+            (Get-UrlFeatures "/a${m}b.aspx" '').$Prop | Should -BeTrue
+        }
+        # Not the en dash: its garbled form ends in Windows-1252 0x93, which is a real U+201C and stays a match on purpose.
+        It 'ignores mojibake of ordinary punctuation (apostrophe, ellipsis)' {
+            foreach ($cp in 0x2019, 0x2026) {
+                $m = Get-Mojibake $cp
+                "2026-12-12 10:00:00 10.0.0.5 GET /a${m}b.aspx - 80" | Should -Not -Match $QuoteRx
+                $f = Get-UrlFeatures "/a${m}b.aspx" ''
+                $f.HasUnicodeQuote   | Should -BeFalse
+                $f.HasUnicodeLineSep | Should -BeFalse
+            }
+        }
+        It 'leaves mojibake quotes in the query string to the behavioural rules' {
+            $m = Get-Mojibake 0x201C
+            "2026-12-12 10:00:00 10.0.0.5 GET /search.aspx q=${m}x - 80" | Should -Not -Match $QuoteRx
+        }
+    }
+
+    Context 'Microsoft Defender threat names (NEM-AV-001)' {
+        It 'rates <Name> as <Sev>' -ForEach @(
+            @{ Name = 'Exploit:Script/IISNemes.A!gen';            Sev = 'High';   Label = 'CVE-2026-142748' }
+            @{ Name = 'Exploit:Script/IISNemes.BD';               Sev = 'High';   Label = 'CVE-2026-142748' }
+            @{ Name = 'Behavior:Win32/SuspSharePointInstance.G';  Sev = 'High';   Label = 'CVE-2026-142748' }
+            @{ Name = 'Behavior:Win32/SharePointLoadShell.G';     Sev = 'High';   Label = 'CVE-2026-142748' }
+            @{ Name = 'Exploit:Win32/IISMemLeak.BT';              Sev = 'Medium'; Label = 'CVE-2026-105519' }
+            @{ Name = 'Exploit:Script/IISLeak.A';                 Sev = 'Medium'; Label = 'CVE-2026-105519' }
+            @{ Name = 'Backdoor:MSIL/SuspIISModule.G!gen';        Sev = 'High';   Label = 'IIS module' }
+            @{ Name = 'Backdoor:MSIL/OWAStealer.B';               Sev = 'High';   Label = 'IIS module' }
+            @{ Name = 'Behavior:Win32/SuspGacInstall.B';          Sev = 'High';   Label = 'IIS module' }
+            @{ Name = 'Backdoor:MSIL/GodZillaMod.A';              Sev = 'High';   Label = 'web shell' }
+            @{ Name = 'Trojan:Win32/WebShellTerminal';            Sev = 'High';   Label = 'web shell' }
+            @{ Name = 'Backdoor:MSIL/Godzela';                    Sev = 'High';   Label = 'web shell' }
+        ) {
+            $r = Get-DefenderNameRating $Name
+            $r.Sev   | Should -Be $Sev
+            $r.Label | Should -Match ([regex]::Escape($Label))
+        }
+        It 'keeps other names Medium without a label: <Name>' -ForEach @(
+            @{ Name = 'Trojan:Win32/Wacatac.B!ml' }
+            @{ Name = 'Backdoor:MSIL/GodzelaX' }
+            @{ Name = '' }
+        ) {
+            $r = Get-DefenderNameRating $Name
+            $r.Sev   | Should -Be 'Medium'
+            $r.Label | Should -BeNullOrEmpty
+        }
+    }
+}

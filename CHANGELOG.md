@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.2.2] - 2026-12-12
+
+### Fixed
+- Rapid7 corrected one of its exploitation-source IPs on 2026-12-11: `67.220.7.79` is now `67.220.72.79` in the catalogue, the script and IOCS.md.
+- `%u201c`-style quotes and line separators in a URL now also count for the behavioural rules (`NEM-HTTP-*`). Before, only the raw log pattern saw them.
+
+### Added
+- Unicode quotes and line separators written as mojibake (UTF-8 read as Windows-1252, such as `â€œ`), in the URL path and in the behavioural rules (OffSeq).
+- `NEM-AV-001`: Defender detections are labelled when Microsoft named them for this campaign (`Exploit:Script/IISNemes.*` and two SharePoint behaviours: High), for CVE-2026-105519 (`IISMemLeak`, `IISLeak`: Medium) or for IIS module backdoors and web shells (`SuspIISModule`, `OWAStealer`, `SuspGacInstall`, `GodZillaMod`, `Godzela`, `WebShellTerminal`: High). Other detections stay Medium.
+
+### Changed
+- Docs: IIS2Bleed request patterns are now described by Talos, Unit 42, Wiz and Elastic (the script has no IIS2Bleed detection yet); MSRC revision notes for both CVEs, the CISA KEV `forensicTriage` flag, the CISA alert, the MSRC out-of-band blog, and the Weaxor (Sophos) and blocked Mallox (Unit 42) reports.
+
 ## [2.2.1] - 2026-12-12
 
 ### Added
