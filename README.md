@@ -118,7 +118,8 @@ HttpStatus, MatchedIndicators, CorrelationId, RecommendedAction`. `EvidenceType`
 from an exploitation attempt from post-exploitation activity, and `Confidence` (Low/Moderate/High)
 rates the strength of the evidence, not the probability of compromise. `-Json` writes the same rows
 as a `.json` file beside the CSV. The detail and matched-indicator fields are **redacted on export**
-(machine keys, passwords, tokens, cookies, ViewState become a short hash reference), while the
+(machine keys, passwords, tokens including Vault tokens and `*_TOKEN=` variables, `net use` passwords,
+cookies, ViewState become a short hash reference), while the
 console keeps the operator's raw view; the CSV formula-injection guard covers every text column. The rule
 behind each `NEM-*` finding is documented in
 [docs/IOCS.md](docs/IOCS.md#behavioural-detection-rules-engineering-heuristics).

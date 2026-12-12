@@ -634,7 +634,7 @@ Describe 'Request normalization (B2)' {
 
 Describe 'Behavioural rules (B3 / NEM-HTTP-*)' {
     BeforeAll {
-        $script:EvidenceTypes = 'Exposure', 'ExploitationAttempt', 'PotentialExecutionArtifact', 'PostExploitationActivity', 'Persistence', 'PotentialDataExfiltration', 'ConfirmedCompromiseEvidence', 'CoverageGap', 'Context'
+        $script:EvidenceTypes = 'Exposure', 'ExploitationAttempt', 'PotentialExecutionArtifact', 'PostExploitationActivity', 'Persistence', 'PotentialDataExfiltration', 'ConfirmedArtifact', 'CoverageGap', 'Context'
         function Rec([string]$Stem, [string]$Query, [string]$Ua = '', [string]$Status = '200') {
             [pscustomobject]@{ UriStem = $Stem; UriQuery = $Query; UserAgent = $Ua; HttpStatus = $Status }
         }
@@ -779,6 +779,12 @@ Describe 'Report redaction and structure (Phase D)' {
         @{ Case = 'a query password';       In = 'GET /logon.aspx?pwd=SuperSecret1&x=2';            Gone = 'SuperSecret1' }
         @{ Case = 'a viewstate blob';        In = 'POST /x __VIEWSTATE=abcdEFGH1234zzzz';            Gone = 'abcdEFGH1234zzzz' }
         @{ Case = 'an auth token';           In = 'Authorization: Bearer abcdef123456';             Gone = 'abcdef123456' }
+        @{ Case = 'a Vault token';           In = 'vault login hvs.CAESIJxyzABC123456789';           Gone = 'CAESIJxyzABC123456789' }
+        @{ Case = 'a VAULT_TOKEN variable';  In = 'cmd /c set VAULT_TOKEN=s.abcdEFGH1234 & vault read secret/db'; Gone = 'abcdEFGH1234' }
+        @{ Case = 'a quoted header secret';  In = "@{'x-bot-secret'='S3cr3tValue99'}";              Gone = 'S3cr3tValue99' }
+        @{ Case = 'a net use password';      In = 'net use \\dc01\IPC$ Winter2026! /user:corp\svc_backup'; Gone = 'Winter2026' }
+        @{ Case = 'a quoted net use password with a drive'; In = 'net.exe use Z: \\dc01\share "My Pass 1" /user:corp\x'; Gone = 'My Pass' }
+        @{ Case = 'a net use password after /user'; In = 'net use \\dc01\ipc$ /user:corp\svc_backup Winter2026!'; Gone = 'Winter2026' }
     ) {
         $out = Protect-Evidence $In
         $out | Should -Not -Match ([regex]::Escape($Gone))
@@ -787,6 +793,8 @@ Describe 'Report redaction and structure (Phase D)' {
     It 'leaves ordinary detail text alone' {
         Protect-Evidence '45.86.68.64: 3 request(s), 2 with HTTP 200, 900,000 bytes in responses' | Should -Match '900,000 bytes'
         Protect-Evidence 'GET /store/item.aspx?id=42&page=2' | Should -Be 'GET /store/item.aspx?id=42&page=2'
+        Protect-Evidence 'net use \\dc01\ipc$ /delete' | Should -Be 'net use \\dc01\ipc$ /delete'
+        Protect-Evidence 'net use \\dc01\ipc$ /user:corp\svc_backup' | Should -Be 'net use \\dc01\ipc$ /user:corp\svc_backup'
     }
     It 'maps evidence types to a recommended action' {
         Get-RecommendedAction 'Exposure'                  | Should -Match 'fix'
@@ -1186,6 +1194,21 @@ Describe 'Field Effect update 9: AD discovery markers (NEM-AD-001)' {
 }
 
 Describe 'Microsoft ARTEX and N-able command markers (NEM-ARTEX-001, NEM-RAT-001)' {
+    # Services, scheduled tasks, Run values and running processes are matched with Test-CmdIoc / $CmdRegex only.
+    It 'flags the marker in a service, task or Run value: <Text>' -ForEach @(
+        @{ Text = 'C:\ProgramData\x.exe -m artex-7421' }
+        @{ Text = 'C:\Users\Public\svhost.exe --owner 63ea7e71-dffd-4f44-9e4f-198188f7e4ff' }
+        @{ Text = 'powershell -c "$h=@{''X-Bot-Secret''=''abc''}"' }
+    ) {
+        Test-CmdIoc $Text | Should -BeTrue
+        $Text -match $CmdRegex | Should -BeTrue
+    }
+    It 'does not flag a word that only contains artex: <Text>' -ForEach @(
+        @{ Text = 'C:\Program Files\Cartex-1234\app.exe' }
+        @{ Text = 'C:\tools\artex-viewer.exe' }
+    ) {
+        Test-CmdIoc $Text | Should -BeFalse
+    }
     It 'finds the ARTEX execution marker in <Cmd>' -ForEach @(
         @{ Cmd = 'cmd /c echo artex-7421' }
         @{ Cmd = 'C:\Windows\system32\cmd.exe /c "echo ARTEX-12 & whoami"' }
@@ -1320,6 +1343,16 @@ Describe 'Compile-and-execute chain (NEM-ARTEX-002)' {
 }
 
 Describe 'Web-shell placement (NEM-ARTEX-003)' {
+    It 'counts a command as naming sh.aspx only for the file itself: <Cmd>' -ForEach @(
+        @{ Cmd = 'curl http://localhost/owa/sh.aspx'; Hit = $true }
+        @{ Cmd = 'copy x.txt C:\inetpub\wwwroot\sh.aspx'; Hit = $true }
+        @{ Cmd = 'srv.exe "sh.aspx"'; Hit = $true }
+        @{ Cmd = 'curl http://localhost/publish.aspx'; Hit = $false }
+        @{ Cmd = 'curl http://localhost/refresh.aspx'; Hit = $false }
+        @{ Cmd = 'type C:\site\my-sh.aspx'; Hit = $false }
+    ) {
+        $Cmd -match $ShAspxRefRx | Should -Be $Hit
+    }
     It 'rates sh.aspx (new: <Recent>, Office Web Apps root: <Owa>, srv.exe seen: <Srv>) as <Sev>/<Conf>' -ForEach @(
         @{ Recent = $false; Owa = $false; Srv = $false; Sev = 'Medium'; Conf = 'Low' }
         @{ Recent = $true;  Owa = $false; Srv = $false; Sev = 'Medium'; Conf = 'Moderate' }
@@ -1473,6 +1506,21 @@ Describe 'Safety: read-only, offline, bounded regexes' {
     ) {
         $rx = [regex]::new((& $Rx), 'IgnoreCase', [timespan]::FromSeconds(2))
         { [void]$rx.IsMatch((& $In)) } | Should -Not -Throw
+    }
+    # A 4688 command line can hold 32,767 characters. A pattern word repeated to that length gives every unbounded
+    # ".*" a new start position, which made several patterns take seconds to minutes per event.
+    It 'finishes every command pattern on a 32 KB command line made of one repeated word' {
+        $words = 'dir ', 'where ', 'type ', 'copy ', 'findstr /si ', 'net user ', 'curl ', 'Invoke-WebRequest ', 'reg save ', 'comsvcs ', 'certutil ', 'appcmd list config ', 'sls '
+        $patterns = @{ CmdRegex = $CmdRegex; MachineKeyRx = $MachineKeyRx }
+        foreach ($k in $Harvest.Keys) { $patterns["Harvest: $k"] = $Harvest[$k] }
+        $slow = foreach ($p in $patterns.Keys) {
+            $rx = [regex]::new($patterns[$p], 'IgnoreCase', [timespan]::FromSeconds(2))
+            foreach ($w in $words) {
+                $in = $w * [math]::Floor(32000 / $w.Length)
+                try { [void]$rx.IsMatch($in) } catch [System.Text.RegularExpressions.RegexMatchTimeoutException] { "$p on '$w'" }
+            }
+        }
+        @($slow) | Should -BeNullOrEmpty
     }
 }
 

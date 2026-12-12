@@ -65,9 +65,10 @@ if ($due.Count) {
 if ($Update -and $due.Count) {
     $text = $raw
     foreach ($d in $due) {
-        # the first review_status after the id belongs to the same record
-        $pattern = '(?s)("id"\s*:\s*"' + [regex]::Escape($d.Id) + '".*?"review_status"\s*:\s*")Current(")'
-        $text = [regex]::Replace($text, $pattern, '${1}NeedsReview${2}', 'None', [timespan]::FromSeconds(5))
+        # edit only inside the record's own object, whatever the key order (catalogue strings hold no braces)
+        $record = '\{[^{}]*"id"\s*:\s*"' + [regex]::Escape($d.Id) + '"[^{}]*\}'
+        $mark = [System.Text.RegularExpressions.MatchEvaluator] { param($m) [regex]::Replace($m.Value, '("review_status"\s*:\s*")Current(")', '${1}NeedsReview${2}') }
+        $text = [regex]::Replace($text, $record, $mark, 'None', [timespan]::FromSeconds(5))
     }
     if ($text -ne $raw) { [IO.File]::WriteAllText($Catalogue, $text, (New-Object Text.UTF8Encoding($false))) }
     Write-Host "Marked $($due.Count) record(s) NeedsReview."

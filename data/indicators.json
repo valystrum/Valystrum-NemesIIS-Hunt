@@ -3805,7 +3805,7 @@
     "attribution": "unattributed",
     "review_status": "Current",
     "description": "HTTP header seen in the implant traffic (N-able MDR)",
-    "rule_id": "NEM-HTTP-008"
+    "rule_id": "NEM-RAT-001"
   },
   {
     "id": "IOC-0239",
