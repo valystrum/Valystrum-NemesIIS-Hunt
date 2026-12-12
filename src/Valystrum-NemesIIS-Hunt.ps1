@@ -36,7 +36,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   2.2.0
+    Version:   2.2.1
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -61,7 +61,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ScriptStart = Get-Date
-$ScriptVersion = '2.2.0'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
+$ScriptVersion = '2.2.1'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
 $script:SuspiciousRequests = New-Object System.Collections.Generic.List[object]
 $script:HostProcessSignals = New-Object System.Collections.Generic.List[object]
 
@@ -391,11 +391,19 @@ function Get-FileBuild([System.Diagnostics.FileVersionInfo]$Info) {
     [version]::new($Info.FileMajorPart, $Info.FileMinorPart, $Info.FileBuildPart, $Info.FilePrivatePart)
 }
 # Generated exploit code left by the public marker PoC (Huntress YARA description). Checks ASCII and both UTF-16 alignments.
+# Source text and compiled .NET strings (UTF-16 at either byte alignment) as one searchable string.
+function Get-ByteText([byte[]]$Bytes) {
+    [Text.Encoding]::ASCII.GetString($Bytes) + [Text.Encoding]::Unicode.GetString($Bytes) + $(if ($Bytes.Length -gt 1) { [Text.Encoding]::Unicode.GetString($Bytes, 1, $Bytes.Length - 1) })
+}
 function Test-PocBytes([byte[]]$Bytes) {
-    $t = [Text.Encoding]::ASCII.GetString($Bytes) + [Text.Encoding]::Unicode.GetString($Bytes) + $(if ($Bytes.Length -gt 1) { [Text.Encoding]::Unicode.GetString($Bytes, 1, $Bytes.Length - 1) })
     # HoneyLabs: the marker is also written in two pieces (NEMESIIS-R, CE:); SPLOITUS-RCE: is a public exploit's marker;
     # _useLegacyPathHandling is set by reflection from inside the worker process.
-    $t -match 'NEMESIIS-R|X-NemesIIS|SPLOITUS-RCE:|_useLegacyPathHandling'
+    (Get-ByteText $Bytes) -match 'NEMESIIS-R|X-NemesIIS|SPLOITUS-RCE:|_useLegacyPathHandling'
+}
+# Hudson Rock: one operator's web shell replies with identity=, user=, machine=, ..., x64proc=, x64os=.
+function Test-IdentityShell([byte[]]$Bytes) {
+    $t = Get-ByteText $Bytes
+    ($t -match 'x64proc=') -and ($t -match 'x64os=')
 }
 
 # --- Bounded, reparse-safe filesystem traversal (production safety; also used by -LogPath offline mode) ---
@@ -1592,6 +1600,9 @@ foreach ($r in $webRoots) {
         # w<8hex> (Field Effect), _vti_<6hex> (Huntress, in aspnet_client / system_web / Config / App_Start), svc_<6> (Kaseya)
         if ($f.Name -match '^(w[0-9a-fA-F]{8}|_vti_[0-9a-fA-F]{6}|svc_[0-9a-zA-Z]{6})\.aspx$') { Add-Finding 'Web shell name pattern' 'High' "$($f.FullName) (created $($f.CreationTime))"; continue }
         if ($new) {
+            $shell = $false
+            if ($f.Extension -ne '.config' -and $f.Length -lt 5MB) { try { $shell = Test-IdentityShell ([IO.File]::ReadAllBytes($f.FullName)) } catch { $shell = $false } }
+            if ($shell) { Add-Finding 'Web shell reply fields' 'High' "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime)). Contains x64proc= and x64os=, the reply of a web shell Hudson Rock found under /owa/auth and /Citrix/StoreWeb." -EvidenceType PotentialExecutionArtifact -Confidence Moderate -RuleId 'NEM-SHELL-001'; continue }
             $sev = 'Medium'
             if ($f.Extension -in '.aspx', '.ashx', '.asmx' -and $f.Length -lt 1MB) {
                 if (Select-String -LiteralPath $f.FullName -Pattern 'ProcessStartInfo|Process\.Start|FromBase64String|Request\[\s*"p"\s*\]|Request\.(Form|QueryString)\[\s*"p"' -Quiet -ErrorAction SilentlyContinue) { $sev = 'High' }
@@ -1937,7 +1948,11 @@ foreach ($fw in 'Framework64', 'Framework') {
         foreach ($f in Get-ChildItem -LiteralPath $tmp -Recurse -File -Force -ErrorAction SilentlyContinue) {
             if ($f.Extension -notin '.dll', '.vb', '.cs' -or $f.LastWriteTime -lt $Since -or $f.Length -gt 5MB) { continue }
             if ($f.Name -like 'App_Web_*.dll' -and $appWeb.Count -lt 20000) { $appWeb.Add($f) }
-            try { if (Test-PocBytes ([IO.File]::ReadAllBytes($f.FullName))) { Add-Finding 'Exploit PoC code in Temporary ASP.NET Files' 'High' "$($f.FullName) ($($f.LastWriteTime))" } } catch {}
+            try {
+                $bytes = [IO.File]::ReadAllBytes($f.FullName)
+                if (Test-PocBytes $bytes) { Add-Finding 'Exploit PoC code in Temporary ASP.NET Files' 'High' "$($f.FullName) ($($f.LastWriteTime))" }
+                if (Test-IdentityShell $bytes) { Add-Finding 'Web shell reply fields (compiled)' 'High' "$($f.FullName) ($($f.LastWriteTime)). Contains x64proc= and x64os=, the reply of a web shell Hudson Rock found on Exchange and Citrix hosts." -EvidenceType PotentialExecutionArtifact -Confidence Moderate -RuleId 'NEM-SHELL-001' }
+            } catch {}
         }
     }
 }
@@ -2036,7 +2051,8 @@ HIGH findings need urgent investigation as a LIKELY compromise (a High finding i
   3. Then rotate ASP.NET machine keys (web.config, root web.config, machine.config; clear HKLM\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys
      and recycle the app pools so new keys are generated), connection strings and service-account passwords; invalidate sessions.
      Patching does NOT invalidate stolen keys. Rotate on every node of a web farm.
-  4. Remove persistence only after evidence is preserved; rebuild if activity went beyond discovery commands.
+  4. Remove web shells and persistence only after evidence is preserved and steps 2-3 are done (one operator put back
+     removed shells within minutes); rebuild if activity went beyond discovery commands.
 '@ -ForegroundColor Red
 } elseif ($med) {
     Write-Host 'No published IoC matched, but review the Medium findings.' -ForegroundColor Yellow

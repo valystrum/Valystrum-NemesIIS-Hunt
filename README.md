@@ -4,7 +4,7 @@ Read-only PowerShell hunt script for **CVE-2026-142748 ("NemesIIS")**, the pre-a
 remote code execution vulnerability in classic ASP.NET on the .NET Framework, reachable through IIS.
 
 The script checks a Windows IIS server for signs of exploitation, persistence, data exfiltration
-and stolen ASP.NET machine keys, using indicators published by Field Effect, Rapid7, Huntress, Sophos, Acronis, Bitdefender, N-able, Microsoft, HoneyLabs and others
+and stolen ASP.NET machine keys, using indicators published by Field Effect, Rapid7, Huntress, Sophos, Acronis, Bitdefender, N-able, Microsoft, HoneyLabs, Hudson Rock and others
 (December 9–12, 2026; the full list is in [docs/SOURCES.md](docs/SOURCES.md)). It changes nothing on the server. Its only output is a CSV report (and, with `-Json`, a JSON report beside it).
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
@@ -49,11 +49,11 @@ machine keys.** Patch, then hunt.
 | 2 | Windows services | New services (7045/4697), services running from Temp/ProgramData, fake `svchost.exe`, unsigned binaries, hash matches |
 | 3 | Persistence | `WinComponent` / `WinUpdate` / `WinWatchdog` / `MicrosoftEdgeUpdateTask<hex>` tasks, Run keys (incl. app pool hives; `WinComponent`, `WinHealthMonitor`), Startup folders, new accounts (`svc_iis*`), Defender exclusions, Defender detections since `-Since` |
 | 4 | Dropped files | `winsvc.exe`, `svc.exe`, `gp.exe`, `p.ps1`, `s.b64`, `o_xxxxxx.txt`, `n<12 hex>.txt`, `nem_probe.txt`, `client_console.exe`, `PotatoRun.exe`, `WebGrease.Ext.dll`, Weaxor `.wxx` files, … in Temp, ProgramData, `C:\Users\Public`; Weaxor `svchost.<random>.exe` in System32 (`NEM-RANSOM-001`) |
-| 5 | Web shells | `w<8 hex>.aspx`, `_vti_<6 hex>.aspx`, `svc_<6>.aspx`, `zz_probe.txt`, `sh.aspx` (rated with Office Web Apps roots and `srv.exe`, `NEM-ARTEX-003`), new/changed web files containing command-execution code, in every IIS site path; new native IIS modules |
+| 5 | Web shells | `w<8 hex>.aspx`, `_vti_<6 hex>.aspx`, `svc_<6>.aspx`, `zz_probe.txt`, `sh.aspx` (rated with Office Web Apps roots and `srv.exe`, `NEM-ARTEX-003`), new/changed web files containing command-execution code or a web shell's reply fields (`x64proc=` and `x64os=`, `NEM-SHELL-001`), in every IIS site path; new native IIS modules |
 | 6 | IIS / HTTPERR logs | One structured streaming pass over each W3C and HTTPERR log: attacker IPs, Unicode quotes in the URL path (decoded/encoded/`?` form), WinSxS `default.aspx`, `...` segments, long URLs, VB source and cookieless URLs, plus the behavioural `NEM-HTTP-*` rules and, where a site logs them, the exploit and implant headers (`NEM-HTTP-008`), and a command in the `c` query parameter. Can run offline over collected logs with `-LogPath` |
 | 7 | Event logs | Commands spawned by `w3wp.exe` and by compilers (4688, Sysmon), PowerShell script blocks (4104), file audit (4663), cleared event logs and Defender switched off (`NEM-RANSOM-003`), SQL Server starting a shell or switching on `xp_cmdshell` (`NEM-SQL-001`). Host rules: AD discovery section labels (`NEM-AD-001`), ARTEX execution markers (`NEM-ARTEX-001`), the `w3wp.exe` -> `vbc.exe` -> `App_Web` -> command chain (`NEM-ARTEX-002`), RAT markers (`NEM-RAT-001`) |
 | 8 | Live state | Children of `w3wp.exe`, the `System.Web` build each worker has loaded, odd modules in `w3wp.exe`, connections to IoC IPs, DNS cache, hosts file |
-| 9 | Exfiltration & stolen keys | Key dump files, AD discovery output files (`o`, `e`), harvesting commands (incl. Vault searches, domain shares, the Azure Arc identity endpoint, potato tools: `NEM-ARTEX-004`; shadow copy deletion and service, log and defence tampering: `NEM-RANSOM-002`), machine keys to rotate, ViewState forgery (1316), the ASP.NET traversal error (1309), data returned to attacker IPs, staged files, outbound connections, BITS, exploit code left in `Temporary ASP.NET Files`, compatibility overrides that disable the fix; related suspicious requests correlated into sequences (`NEM-CORR-001`) |
+| 9 | Exfiltration & stolen keys | Key dump files, AD discovery output files (`o`, `e`), harvesting commands (incl. Vault searches, domain shares, the Azure Arc identity endpoint, potato tools: `NEM-ARTEX-004`; shadow copy deletion and service, log and defence tampering: `NEM-RANSOM-002`), machine keys to rotate, ViewState forgery (1316), the ASP.NET traversal error (1309), data returned to attacker IPs, staged files, outbound connections, BITS, exploit code or web-shell reply fields left in `Temporary ASP.NET Files`, compatibility overrides that disable the fix; related suspicious requests correlated into sequences (`NEM-CORR-001`) |
 
 The full indicator list is in [docs/IOCS.md](docs/IOCS.md). **Where every indicator comes from, how it was
 checked, and where the sources disagree is in [docs/SOURCES.md](docs/SOURCES.md).**
@@ -168,9 +168,11 @@ The report never contains secret values, only which kind of secret was found and
 3. **Rotate** all ASP.NET machine keys (`web.config`, root `web.config`, `machine.config`, and
    `HKLM\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys`), connection strings and
    service-account passwords. Invalidate existing sessions.
-4. **Investigate** credential use and lateral movement. If the server ran in AWS, Azure or GCP,
+4. **Remove** web shells, planted IIS modules and dropped files only after steps 2 and 3. One operator
+   checked its shells every few minutes and put back any that were gone (Hudson Rock).
+5. **Investigate** credential use and lateral movement. If the server ran in AWS, Azure or GCP,
    review the instance role / managed identity activity in the cloud audit logs.
-5. **Rebuild** from a known-good image if activity went beyond discovery commands.
+6. **Rebuild** from a known-good image if activity went beyond discovery commands.
 
 ## Limitations
 
