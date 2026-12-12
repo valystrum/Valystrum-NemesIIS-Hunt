@@ -27,7 +27,7 @@ BeforeAll {
     function Write-Catalogue([string]$Path, $Records) {
         $recs = @($Records | ForEach-Object {
                 $r = $_
-                $lines = @($r.Keys | ForEach-Object { '    "' + $_ + '": "' + ([string]$r[$_]).Replace('\', '\\').Replace('"', '\"') + '"' })
+                $lines = @($r.Keys | ForEach-Object { '    "' + $_ + '": "' + ([string]$r[$_]).Replace('\', '\\').Replace('"', '\"').Replace("`n", '\n') + '"' })
                 "  {`n" + ($lines -join ",`n") + "`n  }"
             })
         [IO.File]::WriteAllText($Path, ("[`n" + ($recs -join ",`n") + "`n]`n"), (New-Object Text.UTF8Encoding($false)))
@@ -123,6 +123,10 @@ Describe 'Sync-Iocs: validation' {
         @{ Name = 'a defanged IPv4'; Message = 'is defanged'; Mutate = { param($r) $r.value = '203[.]0[.]113[.]9' } }
         @{ Name = 'a defanged domain'; Message = 'is defanged'; Mutate = { param($r) $r.type = 'domain'; $r.value = 'evil[.]example.com' } }
         @{ Name = 'a hxxp value of another type'; Message = 'is defanged'; Mutate = { param($r) $r.type = 'url_path'; $r.value = 'hxxp://x/y' } }
+        @{ Name = 'an IPv4 with a trailing newline'; Message = 'leading or trailing white space'; Mutate = { param($r) $r.value = "203.0.113.9`n" } }
+        @{ Name = 'a domain with a trailing newline'; Message = 'leading or trailing white space'; Mutate = { param($r) $r.type = 'domain'; $r.value = "evil.example.com`n"; $r.category = 'c2_domain' } }
+        @{ Name = 'a SHA-256 with a trailing newline'; Message = 'leading or trailing white space'; Mutate = { param($r) $r.type = 'sha256'; $r.value = ('c' * 64) + "`n" } }
+        @{ Name = 'an id with a trailing space'; Message = 'leading or trailing white space'; Mutate = { param($r) $r.id = 'IOC-0099 ' } }
     ) {
         $bad = New-Rec 'IOC-0099' 'ipv4' '203.0.113.9'
         & $Mutate $bad
@@ -165,7 +169,10 @@ Describe 'Sync-Iocs: check mode' {
         @{ Type = 'domain'; Id = 'IOC-0003'; Value = 'c2.example.com' }
         @{ Type = 'sha256'; Id = 'IOC-0005'; Value = ('b' * 64) }
     ) {
-        $world = New-World -Records ((BaseRecords) | Where-Object id -ne $Id)
+        # a second domain on both sides, so removing c2.example.com does not leave the domain list empty
+        $recs = @((BaseRecords) | Where-Object id -ne $Id) + (New-Rec 'IOC-0051' 'domain' 'keep.example.com')
+        $scr = New-ScriptText @('192.0.2.1', '192.0.2.2') @('c2.example.com', 'keep.example.com') @($script:HashA, $script:HashB)
+        $world = New-World -Records $recs -ScriptText $scr
         $r = Invoke-Sync $world
         $r.Exit | Should -Be 1
         $r.Text | Should -Match ([regex]::Escape("'$Value' is in") + '.*of the script but not in the catalogue')
@@ -277,6 +284,21 @@ Describe 'Sync-Iocs: -Write' {
         $world = New-World -Records ((BaseRecords) + (New-Rec 'IOC-0050' 'sha256' ('e' * 64)))
         (Invoke-Sync $world -Write).Exit | Should -Be 0
         @([IO.File]::ReadAllBytes($world.Scr) | Where-Object { $_ -gt 127 }).Count | Should -Be 0
+    }
+
+    # An empty list makes the script's IoC regex an empty group, which matches every command and every log line.
+    It 'refuses a catalogue with no active <Type> indicator' -ForEach @(
+        @{ Type = 'domain'; Id = 'IOC-0003' }
+        @{ Type = 'ipv4'; Id = @('IOC-0001', 'IOC-0002') }
+    ) {
+        $recs = BaseRecords | ForEach-Object { if ($_.id -in $Id) { $_.review_status = 'Retired' }; $_ }
+        $w = New-World -Records $recs
+        $before = [IO.File]::ReadAllText($w.Scr)
+        $r = Invoke-Sync $w -Write
+        $r.Exit | Should -Be 1
+        $r.Text | Should -Match "no active $Type indicator"
+        [IO.File]::ReadAllText($w.Scr) | Should -Be $before
+        (Invoke-Sync $w).Exit | Should -Be 1
     }
 
     It 'refuses to write when a marker pair is missing' {
@@ -401,5 +423,17 @@ Describe 'Test-IocFreshness' {
         # a second run finds nothing more to do
         Get-Due $w ([datetime]'2026-12-18') -Update | Should -HaveCount 0
         [IO.File]::ReadAllText($w.Cat) | Should -Be $after
+    }
+
+    It '-Update marks the due record when review_status comes before id' {
+        $old = New-Rec 'IOC-0001' 'ipv4' '192.0.2.1' -Over @{ category = 'exploitation_source'; last_verified = '2026-12-01' }
+        $first = [ordered]@{ review_status = $old.review_status }
+        foreach ($k in $old.Keys) { if ($k -ne 'review_status') { $first[$k] = $old[$k] } }
+        $fresh = New-Rec 'IOC-0002' 'ipv4' '192.0.2.2' -Over @{ category = 'exploitation_source'; last_verified = '2026-12-12' }
+        $w = New-World -Records @($first, $fresh)
+        Get-Due $w ([datetime]'2026-12-12T12:00:00') -Update | Should -Be 'IOC-0001'
+        $status = @{}; (ConvertFrom-Json ([IO.File]::ReadAllText($w.Cat))) | ForEach-Object { $status[$_.id] = $_.review_status }
+        $status['IOC-0001'] | Should -Be 'NeedsReview'
+        $status['IOC-0002'] | Should -Be 'Current'
     }
 }

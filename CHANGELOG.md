@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-12
+
+### Fixed
+- A long command line could stall the hunt. Several command patterns (the new Vault search, and the older config-file, stored-secret, upload, machine-key and `certutil` patterns) had an unbounded gap that backtracked over every repeated word: a 32,000-character command line of `dir dir dir ...` took 17 seconds per event, and minutes for longer input. The gaps are now bounded, and a test runs every pattern on such input.
+- Secrets in harvested commands reached the CSV and JSON. Vault tokens (`hvs.`), `VAULT_TOKEN=` style variables, quoted keys such as `'x-bot-secret'='...'` and `net use` passwords (after the share or after `/user:`) are now redacted on export like other secrets.
+- A command naming `publish.aspx`, `refresh.aspx` or `my-sh.aspx` counted as "`sh.aspx` named" and raised the `NEM-ARTEX-003` rating. Only the file name `sh.aspx` itself counts now.
+- Services, scheduled tasks, Run values and running processes did not check the ARTEX marker (`artex-<number>`), the N-able RAT GUID or `X-Bot-Secret`; only event-log command lines did.
+- When more than 20000 process events or `App_Web` assemblies were collected, the compile-and-execute chain check (`NEM-ARTEX-002`) silently compared only those. The report now says so.
+- `tools/Sync-Iocs.ps1` accepted a catalogue in which every IP or every domain was retired. The generated empty list made the script's indicator pattern an empty group, which matches every command and log line. It also accepted values with a trailing newline, which never match. Both are now rejected.
+- `tools/Test-IocFreshness.ps1 -Update` could mark the next record instead of the due one when a record listed `review_status` before `id`.
+- The catalogue mapped `X-Bot-Secret` to `NEM-HTTP-008`, which only reads the `X-Cmd` header; it is now `NEM-RAT-001`.
+
 ## [2.1.0] - 2026-12-12
 
 ### Added

@@ -36,7 +36,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   2.1.0
+    Version:   2.1.1
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -61,7 +61,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ScriptStart = Get-Date
-$ScriptVersion = '2.1.0'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
+$ScriptVersion = '2.1.1'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
 $script:SuspiciousRequests = New-Object System.Collections.Generic.List[object]
 $script:HostProcessSignals = New-Object System.Collections.Generic.List[object]
 
@@ -304,7 +304,13 @@ function Protect-Evidence([string]$Text) {
     if (-not $Text) { return $Text }
     $t = [regex]::Replace($Text, '(validation|decryption)Key\s*=\s*"?[0-9A-Fa-f]{16,}"?', '${1}Key=[REDACTED-KEY]', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
     $ev = { param($m) $m.Groups[1].Value + $m.Groups[2].Value + '[REDACTED:' + (Get-ShortHash $m.Groups[3].Value) + ']' }
-    $t = [regex]::Replace($t, '\b(password|passwd|pwd|pass|token|apikey|api_key|client_secret|secret|authorization|auth|sessionid|session|__viewstate|__eventvalidation|viewstategenerator|cookie|bearer)\b(\s*[:=]\s*(?:bearer\s+|basic\s+)?)([^\s&;"]{4,})', $ev, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    # The key may follow "_" (VAULT_TOKEN=) or sit in quotes ('x-bot-secret'='...').
+    $t = [regex]::Replace($t, '(?<![A-Za-z0-9])(password|passwd|pwd|pass|token|apikey|api_key|client_secret|secret|authorization|auth|sessionid|session|__viewstate|__eventvalidation|viewstategenerator|cookie|bearer)\b([''"]?\s*[:=]\s*[''"]?(?:bearer\s+|basic\s+)?)([^\s&;"'']{4,})', $ev, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    $pv = { param($m) $m.Groups[1].Value + '[REDACTED:' + (Get-ShortHash $m.Groups[2].Value) + ']' }
+    $t = [regex]::Replace($t, '\b(hv[sbr]\.)([\w-]{8,})', $pv)   # HashiCorp Vault tokens
+    # net use passwords are positional: right after the share, or after /user:<name>
+    $t = [regex]::Replace($t, '(\bnet1?(?:\.exe)?"?\s+use\s+(?:[a-z]:\s+|\*\s+)?\\\\[^\s"]+\s+)(?!/)("[^"\r\n]*"|[^\s"]+)', $pv, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    $t = [regex]::Replace($t, '(\bnet1?(?:\.exe)?"?\s+use\s[^\r\n]{0,300}?\s/u(?:ser)?:[^\s"]+\s+)(?!/)("[^"\r\n]*"|[^\s"]+)', $pv, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
     $t
 }
 # One-line next step keyed off the evidence category (shown in the RecommendedAction column).
@@ -401,7 +407,7 @@ $DomainRegex = '(' + (($IocDomains | ForEach-Object { [regex]::Escape($_) }) -jo
 # Command-line / script content seen in exploitation (Field Effect, Rapid7, Sophos via Field Effect)
 $CmdRegex = @(
     'NEMESIIS', 'ENDNMSS', 'echo RCE:', 'ARTEX-P5-', 'AutoGenKeys', 'c:"?machineKey', 'zz_probe',
-    'set /p=', 'certutil(\.exe)?["]?\s+.*-(decode|urlcache)', 'DownloadString', 'iex\s*\(\s*irm',
+    'set /p=', 'certutil(\.exe)?["]?\s+.{0,400}-(decode|urlcache)', 'DownloadString', 'iex\s*\(\s*irm',
     '-f\s*\[char\]47', 'findstr\s+/i\s+"?physicalPath', '@@[0-9a-fA-F]{10}:\d+:[BE]@@',
     'echo HG[0-9a-fA-F]{8}', 'echo NMT\d', 'hdbnljaf', 'filebin', '169\.254\.169\.254',
     'metadata\.google\.internal', 'wlan show profiles', 'avkiller', 'winsvc\.exe', 'svchost\.exe"?\s+--(bypass|nosb)',
@@ -410,7 +416,7 @@ $CmdRegex = @(
     '//3024601841[:/]'
 ) -join '|'
 # Machine-key theft (Field Effect, Rapid7, Huntress): file search, registry, appcmd / aspnet_regiis, in-process reflection
-$MachineKeyRx = 'AutoGenKey|c:"?machineKey|findstr.*machineKey|appcmd(\.exe)?["]?\s+list\s+config\s+.*machineKey|aspnet_regiis(\.exe)?["]?\s+-pdf?\s+.*machineKey|GetApplicationConfig|ValidationKeyInternal|DecryptionKeyInternal|s_autogenKeys'
+$MachineKeyRx = 'AutoGenKey|c:"?machineKey|findstr.{0,400}machineKey|appcmd(\.exe)?["]?\s+list\s+config\s+.{0,400}machineKey|aspnet_regiis(\.exe)?["]?\s+-pdf?\s+.{0,400}machineKey|GetApplicationConfig|ValidationKeyInternal|DecryptionKeyInternal|s_autogenKeys'
 # Unicode quotes and line separators used by the exploit, as IIS may log them: decoded, %-encoded, %u-encoded,
 # or replaced by "?" (Field Effect: IIS logs can replace Unicode characters with "?"). The exploit puts them in the URL
 # PATH, so the match is tied to a path token (starts with "/", stops at "?"). The same characters in a query string are
@@ -442,21 +448,21 @@ function Get-WebChildSeverity([string]$Image, [string]$CommandLine) {
 # Commands that harvest keys, config or credentials (section 9b; matched on 4688, Sysmon 1 and PowerShell 4104 text).
 $Harvest = [ordered]@{
     'ASP.NET machine keys'       = $MachineKeyRx
-    'IIS/.NET config files'      = '(type|copy|more|Get-Content|findstr).*(applicationHost|administration|redirection)\.config|metabase\.xml|(type|copy|Get-Content).*\\(machine|web|aspnet)\.config'
-    'Stored secrets search'      = 'findstr\s+/si.*(password|secret|connectionString|api_?key|token)'
+    'IIS/.NET config files'      = '(type|copy|more|Get-Content|findstr).{0,400}(applicationHost|administration|redirection)\.config|metabase\.xml|(type|copy|Get-Content).{0,400}\\(machine|web|aspnet)\.config'
+    'Stored secrets search'      = 'findstr\s+/si.{0,400}(password|secret|connectionString|api_?key|token)'
     'Cloud instance credentials' = '169\.254\.169\.254|metadata\.google\.internal|latest/api/token|(?<!:40342)/metadata/identity'
     'Wi-Fi profiles'             = 'wlan\s+show\s+profile'
     'Winlogon / env secrets'     = 'CurrentVersion\\Winlogon|Get-ChildItem\s+env:|\[Environment\]::GetEnvironmentVariables'
-    'Domain discovery'           = 'net1?(\.exe)?"?\s+(user|group|view)\s+.*/domain|nltest|whoami(\.exe)?"?\s+/groups.*domain admins'
+    'Domain discovery'           = 'net1?(\.exe)?"?\s+(user|group|view)\s+.{0,400}/domain|nltest|whoami(\.exe)?"?\s+/groups.{0,400}domain admins'
     # Microsoft (2026-12-11, ARTEX intrusions): Vault references, domain shares, the local Azure Arc identity endpoint and
     # potato privilege-escalation tools. Behaviour that Microsoft described, not attribution (NEM-ARTEX-004).
-    'Secret store search (Vault)' = '(findstr|select-string|\bsls\b|get-childitem|\bgci\b|\bdir\b|\bwhere\b)[^|&;]*?(hashicorp|vault_(token|addr)|\bhvs\.|\.vault-token)|\bvault(\.exe)?\s+(read|kv|login|token)\b'
+    'Secret store search (Vault)' = '(findstr|select-string|\bsls\b|get-childitem|\bgci\b|\bdir\b|\bwhere\b)[^|&;]{0,200}?(hashicorp|vault_(token|addr)|\bhvs\.|\.vault-token)|\bvault(\.exe)?\s+(read|kv|login|token)\b'
     'Domain share access'        = '\\\\[^\\\s"'']+\\(ipc\$|netlogon|sysvol)(?![\w$])'
     'Azure Arc identity endpoint' = '(localhost|127\.0\.0\.1)(:|%3a)40342\b|\bIDENTITY_ENDPOINT\b|\bIMDS_ENDPOINT\b'
     'Privilege escalation tools' = 'printspoofer|godpotato|efspotato|printnotifypotato|juicypotato|sweetpotato|roguepotato'
-    'Credential dumping'         = 'lsass|procdump|comsvcs(\.dll)?.*MiniDump|sekurlsa|reg(\.exe)?\s+save\s+.*\\(sam|security|system)\b|ntds\.dit'
+    'Credential dumping'         = 'lsass|procdump|comsvcs(\.dll)?.{0,400}MiniDump|sekurlsa|reg(\.exe)?\s+save\s+.{0,400}\\(sam|security|system)\b|ntds\.dit'
     'Archiving / staging'        = 'Compress-Archive|\b7z(a)?(\.exe)?\s+a\b|rar(\.exe)?\s+a\b|makecab|tar(\.exe)?\s+-?c'
-    'Upload out'                 = 'UploadFile|UploadString|UploadData|Invoke-WebRequest.*-Method\s+(Post|Put)|Invoke-RestMethod.*-Method\s+(Post|Put)|curl(\.exe)?.*\s(-T|--upload-file|-F|--data|-d)\s'
+    'Upload out'                 = 'UploadFile|UploadString|UploadData|Invoke-WebRequest.{0,400}-Method\s+(Post|Put)|Invoke-RestMethod.{0,400}-Method\s+(Post|Put)|curl(\.exe)?.{0,400}\s(-T|--upload-file|-F|--data|-d)\s'
 }
 # These patterns run on every command on the host, so backup, monitoring and admin scripts match them too. High only when
 # the web server process started the command, or for the two categories that are never routine.
@@ -506,6 +512,10 @@ $script:ArtexMarkerRx = '(?<![\w-])artex-(\d{2,6}(?![\w-])|p5-)'
 # N-able (first-hand): the unpacked RAT's owner GUID and its C2 authentication header.
 $script:RatGuid = '63ea7e71-dffd-4f44-9e4f-198188f7e4ff'
 $script:RatMarkerRx = [regex]::Escape($RatGuid) + '|x-bot-secret'
+# Services, tasks, Run values and running processes are matched only with $CmdRegex: give them these markers too.
+$CmdRegex = "$CmdRegex|$ArtexMarkerRx|$RatMarkerRx"
+# A command that names the file sh.aspx itself, not publish.aspx or my-sh.aspx (NEM-ARTEX-003 "srv.exe seen" signal)
+$script:ShAspxRefRx = '(?<![\w.-])sh\.aspx\b'
 function Get-AdMarkers([string]$Text) {
     $seen = New-Object System.Collections.Generic.List[string]
     foreach ($m in [regex]::Matches($Text, $AdMarkerRx, 'IgnoreCase')) {
@@ -1522,7 +1532,7 @@ $srvSeen = $false   # srv.exe ran, or a command named sh.aspx (NEM-ARTEX-003)
 function Add-ProcessFinding([string]$Src, [datetime]$Time, [string]$Parent, [string]$Image, [string]$Cl, $ParentPid, $ProcessId) {
     $web = ($Parent -match '\\w3wp\.exe$')
     Add-HarvestHit $Time $Src $Cl $web
-    if ($Image -match '\\srv\.exe$' -or $Cl -match 'sh\.aspx') { $script:srvSeen = $true }
+    if ($Image -match '\\srv\.exe$' -or $Cl -match $ShAspxRefRx) { $script:srvSeen = $true }
     if (($web -or $Parent -match $CompilerShell -or $Image -match $CompilerShell) -and $procEvents.Count -lt 20000) {
         $procEvents.Add([pscustomobject]@{ Time = $Time; Image = $Image; ParentImage = $Parent; ParentPid = (ConvertTo-ProcessId $ParentPid); Pid = (ConvertTo-ProcessId $ProcessId); CommandLine = $Cl; Source = $Src })
     }
@@ -1780,6 +1790,9 @@ foreach ($fw in 'Framework64', 'Framework') {
 }
 
 # --- 9h. Compile-and-execute chain (NEM-ARTEX-002), from the process events of section 7 and the assemblies above.
+if ($procEvents.Count -ge 20000 -or $appWeb.Count -ge 20000) {
+    Add-Finding 'Compile-and-execute chain' 'Info' "Only 20000 process events ($($procEvents.Count) kept) and 20000 App_Web assemblies ($($appWeb.Count) kept) are compared; a chain outside them can be missed. Run again with a narrower -Since around the suspected period." -EvidenceType CoverageGap
+}
 foreach ($ch in Get-CompileExecChains $procEvents $appWeb 120 $appWebObservable) {
     $dllPart = switch ($ch.DllState) {
         'observed'     { "App_Web assembly $(Split-Path -Leaf $ch.Dll.FullName) written $($ch.Dll.LastWriteTime) [observed, file time]" }

@@ -67,6 +67,7 @@ function Test-Catalogue($Records, [string]$Raw) {
         foreach ($k in $Fields) {
             $v = ConvertTo-FieldText $r.$k
             if ($v -isnot [string] -or [string]::IsNullOrWhiteSpace($v)) { $problems.Add("${label}: field '$k' must be a non-empty string"); $v = '' }
+            elseif ($v -cne $v.Trim()) { $problems.Add("${label}: field '$k' has leading or trailing white space") }   # "$" in the checks below also matches before a final newline
             $f[$k] = $v
         }
         if ($f.id -notmatch '^IOC-\d{4,}$') { $problems.Add("${label}: id '$($f.id)' must look like IOC-0001") }
@@ -100,6 +101,10 @@ function Test-Catalogue($Records, [string]$Raw) {
         }
         $key = $f.type + '|' + $v.ToLowerInvariant()
         if ($keys.ContainsKey($key)) { $problems.Add("${label}: duplicate $($f.type) '$v' (also $($keys[$key]))") } else { $keys[$key] = $f.id }
+    }
+    # An empty list would make the script's IoC regex an empty group, which matches every command and log line
+    foreach ($t in $Synced.Keys) {
+        if (-not @($Records | Where-Object { $_.type -eq $t -and $_.review_status -ne 'Retired' }).Count) { $problems.Add("no active $t indicator: the script's `$$($Synced[$t]) list would be empty") }
     }
     , $problems
 }
