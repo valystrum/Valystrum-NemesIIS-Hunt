@@ -10425,5 +10425,53 @@
     "review_status": "Current",
     "description": "Called an exploit source by eSentire and F6, behaviour not stated",
     "rule_id": "NEM-NET-001"
+  },
+  {
+    "id": "IOC-0645",
+    "value": "gupdateonline.com",
+    "type": "domain",
+    "cve": "CVE-2026-142748",
+    "category": "c2_domain",
+    "source_url": "https://www.huntress.com/blog/nemesiis-exploitation-iis-aspnet",
+    "source_name": "Huntress",
+    "first_seen": "2026-12-15",
+    "last_verified": "2026-12-15",
+    "confidence": "High",
+    "attribution": "unattributed",
+    "review_status": "Current",
+    "description": "C2 of the OneDriveSyncCore PowerShell backdoor (Huntress)",
+    "rule_id": "NEM-NET-001"
+  },
+  {
+    "id": "IOC-0646",
+    "value": "96464d68a41b787d7499302bf37ccaac511f8c144588e299ca782f26025c6f38",
+    "type": "sha256",
+    "cve": "CVE-2026-142748",
+    "category": "malware_hash",
+    "source_url": "https://www.huntress.com/blog/nemesiis-exploitation-iis-aspnet",
+    "source_name": "Huntress",
+    "first_seen": "2026-12-15",
+    "last_verified": "2026-12-15",
+    "confidence": "High",
+    "attribution": "unattributed",
+    "review_status": "Current",
+    "description": "datacheck.js, restarted at logon by the UpdateIntegrity task (Huntress; possible Pikabot, not confirmed)",
+    "rule_id": "NEM-HASH-001"
+  },
+  {
+    "id": "IOC-0647",
+    "value": "af80fcd4741a28c7505b0ca378ff8c9eb25dc869031b8b7a45c574271703a063",
+    "type": "sha256",
+    "cve": "CVE-2026-142748",
+    "category": "malware_hash",
+    "source_url": "https://www.huntress.com/blog/nemesiis-exploitation-iis-aspnet",
+    "source_name": "Huntress",
+    "first_seen": "2026-12-15",
+    "last_verified": "2026-12-15",
+    "confidence": "High",
+    "attribution": "unattributed",
+    "review_status": "Current",
+    "description": "mrmcoreR.dll, a malicious DLL loaded by a copy of the Windows tool mcbuilder.exe (Huntress; possible Pikabot, not confirmed)",
+    "rule_id": "NEM-HASH-001"
   }
 ]

@@ -16,7 +16,7 @@
     It makes no network connection, unless -CheckUpdate is given.
 
 .PARAMETER Since
-    Start of the hunt window. Default 2026-12-08 (patch release; exploitation began Dec 9).
+    Start of the hunt window. Default 2026-12-08 (patch release, and the first exploitation Huntress saw).
 
 .PARAMETER OutDir
     Folder for the CSV report. Default: current folder.
@@ -70,7 +70,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   2.11.0
+    Version:   2.11.1
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -108,7 +108,7 @@ $ErrorActionPreference = 'Continue'
 # -SummaryOnly: no console text, so standard output holds only the summary line. Script scope: the caller's session is not changed.
 if ($SummaryOnly) { $PSDefaultParameterValues = @{ 'Write-Host:InformationAction' = 'Ignore' }; $WarningPreference = 'SilentlyContinue' }
 $ScriptStart = Get-Date
-$ScriptVersion = '2.11.0'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
+$ScriptVersion = '2.11.1'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
 $script:SuspiciousRequests = New-Object System.Collections.Generic.List[object]
 $script:HostProcessSignals = New-Object System.Collections.Generic.List[object]
 $script:PatchInfo = $null   # set in step 1; $null (logs only, or the step was skipped) means the patch time is unknown
@@ -271,7 +271,7 @@ $IocDomains = @(
     '179.43.175.22.nip.io','filebin.net','td-pool-01.f1push-eino.workers.dev','gulf.moneroocean.stream','moneroocean.stream','888317.xyz',
     'kaquanhao.oss-cn-hongkong.aliyuncs.com','c05.45-39-198-18.sslip.io',
     # Huntress
-    'un.info.np','pub-9156483da38d45109355f96a7ae12cc1.r2.dev',
+    'un.info.np','pub-9156483da38d45109355f96a7ae12cc1.r2.dev','gupdateonline.com',
     # Acronis
     'webcast-lou-operating-fellowship.trycloudflare.com','friend-longest-interested-clients.trycloudflare.com','greedycat.oss-cn-hongkong.aliyuncs.com','relay.coral-86.eu.org','nemesis-relay.coral-86-2.workers.dev','nemesis-relay.infraestrutura-dab.workers.dev',
     # N-able
@@ -337,6 +337,8 @@ $IocHashes = @{
     '651c19579d6448c72974c71e595fd5053e633a4fbd2cf03d8f6eb1814c51cc08' = 'payload.dat: Sorry ransomware package in C:\ProgramData\DeviceHealth_<10 hex> (Huntress)'
     'f0b037e52231c4e83a0eedac7662ff5dd968239dd24732b560eaecc45f0cc4bd' = 'project.xml: MSBuild inline task that loads the Sorry encryptor (Huntress)'
     '79b3b8b1760bb33a4040d6c4c7d23937492cc8805c0ed0d65bd0e942ebfe633d' = 'FileEncryptor20.dll: decrypted Sorry encryptor; it runs in memory, so a file with this hash is rare (Huntress)'
+    '96464d68a41b787d7499302bf37ccaac511f8c144588e299ca782f26025c6f38' = 'datacheck.js, restarted at logon by the UpdateIntegrity task (Huntress; possible Pikabot, not confirmed)'
+    'af80fcd4741a28c7505b0ca378ff8c9eb25dc869031b8b7a45c574271703a063' = 'mrmcoreR.dll, a malicious DLL loaded by a copy of the Windows tool mcbuilder.exe (Huntress; possible Pikabot, not confirmed)'
     # Sophos
     'b97191ad4bdd5a681304d037e1d09870dca0a82a7c35f98cdc69b3b53c770410' = 'winhost.exe from 130.12.182.25:8080 (Sophos)'
     '614d9655e4b4b5378a071b05249325c0458f56c2619e591073320fbbe4570903' = 'listed by Sophos telemetry without a file name'
@@ -1331,7 +1333,9 @@ $WebOutputNameRx = '^nms[0-9a-f]{4,}\.txt$'
 # left by the l4.ps1 miner loader). Wiz: CSFalconService.exe, a fake of CrowdStrike's sensor, whose real file is under
 # Program Files. eSentire: command output in n<7-8 digits>.txt. WithSecure: conhoz.exe, which the MyTaska task starts as
 # SYSTEM, upsupx3.exe, which makes that task, and cap.run-<hex>.ps1, a privilege escalation framework (first stage).
-$TempNameMediumRx = '^(cs_sync\.exe|zcs\.exe|recon2\.bat|zcj_(sam|sys)\.hiv|deliver\.out|srv\.bin|ps64\.exe|up2\.ps1|cred[1-6]\.ps1|collect2\.ps1|recon\.ps1(\.b64)?|l4\.(status|lock)|miner\.(version|log)|CSFalconService\.exe|n\d{7,8}\.txt|conhoz\.exe|upsupx3\.exe|cap\.run-[0-9a-f]+\.ps1)$'
+# Huntress: datacheck.js, mcbuilder.exe and mrmcoreR.dll (possible Pikabot). The last two are also real files in System32:
+# only a copy in a Temp folder counts.
+$TempNameMediumRx = '^(cs_sync\.exe|zcs\.exe|recon2\.bat|zcj_(sam|sys)\.hiv|deliver\.out|srv\.bin|ps64\.exe|up2\.ps1|cred[1-6]\.ps1|collect2\.ps1|recon\.ps1(\.b64)?|l4\.(status|lock)|miner\.(version|log)|CSFalconService\.exe|n\d{7,8}\.txt|conhoz\.exe|upsupx3\.exe|cap\.run-[0-9a-f]+\.ps1|datacheck\.js|mcbuilder\.exe|mrmcorer\.dll)$'
 # Web shell names, for files in web roots and requests in the IIS log: w<8 hex> (Field Effect), _vti_<6 hex> (Huntress, in
 # aspnet_client / system_web / Config / App_Start), svc_<6> (Kaseya), settings_prod_* (Elastic), nxw3b (Cynet),
 # inject_memshell (Kaseya), win_upd (Sophos telemetry), resp1a2b3 and nms_k7p (Arctic Wolf: ASPX files exploit payloads
@@ -1398,14 +1402,15 @@ $RunKeyIocNames = @('WinComponent', 'WinHealthMonitor', 'WinHost', 'suFvKXWtWck'
 # ScanNet, CredHunt, UL2, POST2, CRED3-CRED6, W1, WPUT, FIX1, SCAN1, UPLOAD1) are plain names other software could use:
 # Medium. So are, each from one vendor: MyTaska (WithSecure: starts conhoz.exe as SYSTEM every five minutes, on 28 devices),
 # WHDL_ps_wget (WithSecure, a WinHost downloader), WinSvcCacheUpdate (Zscaler, starts nm-dog.bat) and IISCacheMaintenance
-# (Wiz, puts the web shell back at start-up). $Name is a task name or a full task path.
+# (Wiz, puts the web shell back at start-up); UpdateIntegrity (Huntress, restarts datacheck.js at logon). $Name is a
+# task name or a full task path.
 function Get-IocTaskSeverity([string]$Name) {
     $leaf = $Name.Substring($Name.LastIndexOf('\') + 1)
     if ($leaf -in 'WinComponent', 'WinUpdate', 'WinWatchdog', 'WinHostUpdate', 'WinHostBoot', 'ZV7HqjIjz5', 'ZV7HqjIjz5Svc',
         'WinNetCacheSvc', 'WinNetCacheSvcBoot', 'c2pytmp', 'c2sys', 'SysSh2', 'XMRIGM' -or
         $leaf -match '^(MicrosoftEdgeUpdateTask[0-9a-f]{4}|npp_\d+m?)$' -or $Name -match '\\Microsoft\\Windows\\DeviceHealth\\D[0-9a-f]{10}$') { 'High' }
     elseif ($leaf -in 'WindowsTask', 'ScanNet', 'CredHunt', 'UL2', 'POST2', 'CRED3', 'CRED4', 'CRED5', 'CRED6', 'W1', 'WPUT', 'FIX1',
-        'SCAN1', 'UPLOAD1', 'MyTaska', 'WHDL_ps_wget', 'WinSvcCacheUpdate', 'IISCacheMaintenance' -or $Name -match '\\Microsoft\\Network\\svcn$') { 'Medium' }
+        'SCAN1', 'UPLOAD1', 'MyTaska', 'WHDL_ps_wget', 'WinSvcCacheUpdate', 'IISCacheMaintenance', 'UpdateIntegrity' -or $Name -match '\\Microsoft\\Network\\svcn$') { 'Medium' }
 }
 # Engineering heuristic (no vendor signature): the Edge updater's task names with another program behind them. The real
 # tasks (MicrosoftEdgeUpdateTaskMachineCore / MachineUA, with or without a GUID) start MicrosoftEdgeUpdate.exe in EdgeUpdate.
@@ -2771,7 +2776,7 @@ $walked = 0
             $signer = Get-GenericNameSigner $f
             Add-Finding 'Suspicious temp file' (Get-IocFileSeverity $f.Name $recent ([bool]$signer)) "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime))$(if ($signer) { ", validly signed by $signer" })"
         }
-        elseif ($recent -and $f.Name -match $TempNameMediumRx) { Add-Finding 'Suspicious temp file (single vendor)' 'Medium' "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime)). One source reported this name (SOCRadar, Lupovis, Wiz, eSentire, WithSecure or a community post on r/threatintel)." }
+        elseif ($recent -and $f.Name -match $TempNameMediumRx) { Add-Finding 'Suspicious temp file (single vendor)' 'Medium' "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime)). One source reported this name (SOCRadar, Lupovis, Wiz, eSentire, WithSecure, Huntress or a community post on r/threatintel)." }
         if ($recent -and $f.Extension -in '.exe', '.dll', '.ps1', '.tmp', '.zip', '.bat', '' -and $f.Length -lt 100MB) { Test-FileIoc $f.FullName 'temp' }
     }
 }
