@@ -283,7 +283,7 @@ For Intune, ConfigMgr, Defender Live Response, Velociraptor and RMM tools:
 - **Summary line.** The last line the script writes to standard output is one line of JSON, at most 1,000 characters:
 
   ```json
-  {"verdict":"Medium","exitCode":1,"high":0,"medium":2,"exposure":0,"gaps":1,"partial":false,"attempts":14,"attemptsOnly":true,"outcomeUnknown":false,"mode":"host","excludedRules":[],"host":"WEB01","version":"2.11.0","latestVersion":null,"runId":"...","report":"C:\\IR\\Valystrum-NemesIIS-Hunt_WEB01_20261212-090730.csv"}
+  {"verdict":"Medium","exitCode":1,"high":0,"medium":2,"exposure":0,"gaps":1,"partial":false,"attempts":14,"attemptsOnly":true,"outcomeUnknown":false,"mode":"host","excludedRules":[],"host":"WEB01","version":"2.11.1","latestVersion":null,"runId":"...","report":"C:\\IR\\Valystrum-NemesIIS-Hunt_WEB01_20261212-090730.csv"}
   ```
 
   `verdict` is `High`, `Medium`, `Exposure`, `CoverageGap` or `NoIndicators`, and `exitCode` is the code `-ExitCode` gives,

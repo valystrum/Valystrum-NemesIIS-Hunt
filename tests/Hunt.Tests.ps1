@@ -4157,11 +4157,13 @@ Describe 'Host signs from first-hand reports read on 15 December 2026' {
         @{ Name = '\WHDL_ps_wget'; Sev = 'Medium' }         # WithSecure
         @{ Name = '\WinSvcCacheUpdate'; Sev = 'Medium' }    # Zscaler
         @{ Name = '\IISCacheMaintenance'; Sev = 'Medium' }  # Wiz
+        @{ Name = '\UpdateIntegrity'; Sev = 'Medium' }      # Huntress update 9, possible Pikabot
     ) {
         Get-IocTaskSeverity $Name | Should -Be $Sev
     }
     It 'does not take the task name <Name> for one of them' -ForEach @(
         @{ Name = '\MyTask' }
+        @{ Name = '\Vendor\UpdateIntegrityCheck' }
         @{ Name = '\Backup\IISCacheMaintenanceWeekly' }
     ) {
         Get-IocTaskSeverity $Name | Should -BeNullOrEmpty
@@ -4184,6 +4186,11 @@ Describe 'Host signs from first-hand reports read on 15 December 2026' {
         @{ Name = 'conhoz.exe'; Hit = $true }            # WithSecure: started by the MyTaska task
         @{ Name = 'upsupx3.exe'; Hit = $true }           # WithSecure: creates that task
         @{ Name = 'cap.run-1a2b3c4d.ps1'; Hit = $true }  # WithSecure: first stage of the privilege escalation framework
+        @{ Name = 'datacheck.js'; Hit = $true }          # Huntress update 9: restarted by the UpdateIntegrity task
+        @{ Name = 'mcbuilder.exe'; Hit = $true }         # Huntress: the real Windows tool, copied to load the DLL
+        @{ Name = 'mrmcoreR.dll'; Hit = $true }          # Huntress: the DLL it loads
+        @{ Name = 'mrmcore.dll'; Hit = $false }
+        @{ Name = 'mydatacheck.js'; Hit = $false }
         @{ Name = 'conhost.exe'; Hit = $false }
         @{ Name = 'cap.run-setup.ps1'; Hit = $false }
         @{ Name = 'n123456.txt'; Hit = $false }
@@ -4205,6 +4212,10 @@ Describe 'Host signs from first-hand reports read on 15 December 2026' {
             $ex.Count | Should -BeGreaterThan 0 -Because "the rule $($r.Note) needs an example path here"
             @($globs | Where-Object { $ex[0] -like $_ }).Count | Should -BeGreaterThan 0 -Because "the scan must look at $($ex[0])"
         }
+    }
+    It 'lists the OneDriveSyncCore C2 and the two files of the possible Pikabot case (Huntress update 9)' {
+        $IocDomains | Should -Contain 'gupdateonline.com'
+        foreach ($h in '96464d68a41b787d7499302bf37ccaac511f8c144588e299ca782f26025c6f38', 'af80fcd4741a28c7505b0ca378ff8c9eb25dc869031b8b7a45c574271703a063') { $IocHashes.ContainsKey($h) | Should -BeTrue -Because $h }
     }
     It 'knows the wmca folder of the miner guard (Zscaler): <Path>' -ForEach @(
         @{ Path = 'C:\ProgramData\wmca-1a2b3c4d'; Hit = $true }

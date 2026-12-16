@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.11.1] - 2026-12-16
+
+Huntress's update 9 of 2026-12-15 (21:30 UTC), read in full.
+
+### Added
+- 3 indicators, 647 in all: `gupdateonline[.]com`, the C2 of the OneDriveSyncCore PowerShell backdoor, and the SHA-256
+  of `datacheck.js` and `mrmcoreR.dll` from a possible, not confirmed Pikabot case.
+- Medium, one source: the task `UpdateIntegrity`, and `datacheck.js`, `mcbuilder.exe` or `mrmcoreR.dll` in a Temp
+  folder. The last two names also belong to real Windows files in System32, which are not reported.
+
+### Changed
+- Help text: Huntress dates the first exploitation it saw to 2026-12-08. The default window already starts that day.
+
 ## [2.11.0] - 2026-12-15
 
 New first-hand sources, and checks from their reports. Every new value was checked twice against its source page.
