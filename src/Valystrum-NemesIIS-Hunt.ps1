@@ -70,7 +70,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   2.11.1
+    Version:   2.12.0
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -108,7 +108,7 @@ $ErrorActionPreference = 'Continue'
 # -SummaryOnly: no console text, so standard output holds only the summary line. Script scope: the caller's session is not changed.
 if ($SummaryOnly) { $PSDefaultParameterValues = @{ 'Write-Host:InformationAction' = 'Ignore' }; $WarningPreference = 'SilentlyContinue' }
 $ScriptStart = Get-Date
-$ScriptVersion = '2.11.1'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
+$ScriptVersion = '2.12.0'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
 $script:SuspiciousRequests = New-Object System.Collections.Generic.List[object]
 $script:HostProcessSignals = New-Object System.Collections.Generic.List[object]
 $script:PatchInfo = $null   # set in step 1; $null (logs only, or the step was skipped) means the patch time is unknown
@@ -151,7 +151,7 @@ if (-not [Environment]::Is64BitProcess -and [Environment]::Is64BitOperatingSyste
 # ----------------------------------------------------------------- IoCs (refanged)
 # Newest last_verified date in data/indicators.json: the indicator lists below were last checked then (report column CatalogueAsOf).
 # BEGIN GENERATED IOC AsOf (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
-$CatalogueAsOf = '2026-12-15'
+$CatalogueAsOf = '2026-12-17'
 # END GENERATED IOC AsOf
 # BEGIN GENERATED IOC IPs (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
 $IocIPs = @(
@@ -185,13 +185,13 @@ $IocIPs = @(
     '64.178.113.197','208.169.82.141','197.255.224.29',
     # Huntress
     '129.226.91.205','38.102.85.181','180.71.194.241','134.255.225.217','38.242.137.130','104.243.43.115',
-    '149.56.17.168','59.96.60.100','193.239.166.54','194.36.178.241','198.211.104.54',
+    '149.56.17.168','59.96.60.100','193.239.166.54','194.36.178.241','198.211.104.54','107.150.20.229',
     # Field Effect
     '23.166.88.6','146.19.49.222','156.246.93.111','198.46.87.192','160.30.50.119','45.138.12.6',
     '45.138.12.48','162.243.23.150','167.150.100.93','170.231.239.86','206.189.117.150','176.111.224.22',
     '34.47.245.141','34.84.39.66','168.232.86.184','185.93.68.89','176.120.22.147','64.227.72.63',
     '165.22.200.180','188.166.120.117','178.62.234.98','159.223.230.42','188.166.51.155','178.128.255.164',
-    '167.71.66.220','167.99.45.48','178.62.233.225','103.94.227.35','43.133.180.96',
+    '167.71.66.220','167.99.45.48','178.62.233.225','103.94.227.35','43.133.180.96','118.193.77.16',
     # Acronis
     '95.179.136.140','144.31.6.10','130.94.109.54','182.255.88.100','2.57.122.129','130.94.92.168',
     '151.2.181.218','179.43.140.215','172.245.80.44','141.95.72.59','15.235.234.199','38.76.210.37',
@@ -226,7 +226,8 @@ $IocIPs = @(
     '143.244.55.162','206.119.184.30','208.87.206.121','58.151.88.135','104.248.205.91','206.189.14.15',
     '211.43.12.103','144.172.96.5','188.166.8.16','5.189.159.37','218.255.96.245','164.92.153.42',
     '167.99.41.116','206.189.1.160','209.38.110.126','146.190.229.28','178.128.250.176','188.166.104.135',
-    '1.164.244.241',
+    '1.164.244.241','76.13.43.70','182.254.155.85','34.83.119.24','142.93.140.92','134.209.197.145',
+    '159.223.230.140','68.183.14.177','159.65.206.19','206.189.11.113','112.114.33.134','85.11.167.176',
     # Elastic
     '186.240.199.73','69.48.229.90','149.104.111.81',
     # Arctic Wolf
@@ -240,8 +241,8 @@ $IocIPs = @(
     '20.127.97.15','51.79.162.49','167.104.103.8','89.40.145.75','54.36.62.45',
     # Datadog
     '107.149.188.45','113.20.3.196','196.251.102.210',
-    # Darktrace
-    '48.102.239.2',
+    # Firestorm Cyber
+    '48.102.239.2','195.201.167.201','185.177.72.45','107.174.228.78','165.227.132.173',
     # Blumira
     '92.51.2.85',
     # HarfangLab
@@ -260,18 +261,25 @@ $IocIPs = @(
     '103.85.20.214','156.229.27.131','143.246.58.21','179.43.183.154','43.165.186.129','211.101.239.28',
     '146.19.69.62',
     # eSentire
-    '172.86.85.103','186.190.215.154',
+    '172.86.85.103',
     # JPCERT/CC
-    '95.214.181.14','103.213.248.178'
+    '95.214.181.14','103.213.248.178',
+    # SecurityHQ
+    '186.190.215.154','45.136.184.135',
+    # Microsoft
+    '103.169.206.73','177.104.169.18',
+    # Defensium
+    '198.23.167.193','75.127.14.90','38.128.66.113','134.199.166.178','143.110.211.245','157.245.157.254',
+    '167.71.161.77','206.189.114.17','206.189.171.8'
 )
 # END GENERATED IOC IPs
 # BEGIN GENERATED IOC Domains (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
 $IocDomains = @(
     # Field Effect
     '179.43.175.22.nip.io','filebin.net','td-pool-01.f1push-eino.workers.dev','gulf.moneroocean.stream','moneroocean.stream','888317.xyz',
-    'kaquanhao.oss-cn-hongkong.aliyuncs.com','c05.45-39-198-18.sslip.io',
+    'kaquanhao.oss-cn-hongkong.aliyuncs.com','c05.45-39-198-18.sslip.io','c05.118-193-77-16.sslip.io',
     # Huntress
-    'un.info.np','pub-9156483da38d45109355f96a7ae12cc1.r2.dev','gupdateonline.com',
+    'un.info.np','pub-9156483da38d45109355f96a7ae12cc1.r2.dev','gupdateonline.com','parsleymedia.com',
     # Acronis
     'webcast-lou-operating-fellowship.trycloudflare.com','friend-longest-interested-clients.trycloudflare.com','greedycat.oss-cn-hongkong.aliyuncs.com','relay.coral-86.eu.org','nemesis-relay.coral-86-2.workers.dev','nemesis-relay.infraestrutura-dab.workers.dev',
     # N-able
@@ -280,7 +288,7 @@ $IocDomains = @(
     'neme.excellentboy.xyz','exoticamart.oss-ap-southeast-1.aliyuncs.com',
     # HoneyLabs
     'aic2.fuckapt.com','files.catbox.moe','mine.c3pool.com','pool.supportxmr.com','alphaprod.s3.amazonaws.com','28ky.co',
-    'crossing-builder-alleged-cornwall.trycloudflare.com',
+    'crossing-builder-alleged-cornwall.trycloudflare.com','good.kiasoe-loop.net','luky.kiasoe-loop.net','www.kiasoe-loop.net',
     # Lupovis
     'openclowrestui.com',
     # Elastic
@@ -299,8 +307,10 @@ $IocDomains = @(
     'c2.179.43.183.154.sslip.io','94.183.156.20.sslip.io','sync.microsoftupdateonline.com',
     # eSentire
     'plexmex1bcd.tech',
+    # Microsoft
+    'i.jiancai008.com','i.zhzy999.net','x.trustx.cc','i.vietnam852.com','site.jiancai008.com',
     # ESET
-    'i.jiancai008.com','ftp.jiancai008.com','i.zhzy999.net','x.trustx.cc'
+    'ftp.jiancai008.com'
 )
 # END GENERATED IOC Domains
 # BEGIN GENERATED IOC Hashes (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
@@ -483,12 +493,22 @@ $IocHashes = @{
     '96661e3d54e85246176c356549cb31dbcc02e6bfa840d8e2607c5d9885676d6d' = 'WolF web shell (eSentire)'
     '4e6ed73b67a01a3ca438d18f13a9f8c129b2a5a8d96064b3a825bb8a1dbcd467' = 'AntSword eval web shell, ant.aspx (eSentire)'
     'de2282e3aa44d3876c1c242c98428bfb8c6c99d2143712afb2104621a8de1728' = 'EtherSnake, a Python backdoor that reads its C2 from a smart contract (eSentire)'
-    # ESET
-    '02c28d2dc4913434607a15947b93dc7c6185f7009f190bac8fc648e2d681fd41' = 'sihosts.exe, the NemesIIS Autohunt worm (ESET gives its SHA-1; this SHA-256 of the same file is from a community report)'
+    # Microsoft
+    '02c28d2dc4913434607a15947b93dc7c6185f7009f190bac8fc648e2d681fd41' = 'sihosts.exe, the NemesIIS Autohunt worm (Microsoft, Beazley; ESET gives its SHA-1)'
+    '3915ffe2f8f9bf922b3c2932bc36567d3502eb3d4ea39c6227ebb178715e5647' = 'iis.exe / iisadmin.exe.exe, loader of the NemesIIS Autohunt worm (Microsoft, Beazley)'
+    '9a58148e4e1c76300bfb963558d0c8a66bee0a7f8a724ec91b6b3b05c0081b83' = 'Loader of the NemesIIS Autohunt worm (Microsoft)'
+    '31ded54b265bfca16fcf092de87066e39c57c492a80ad967b5d4cc21998c7ac3' = 'The NemesIIS Autohunt worm, a second build (Microsoft)'
     # LevelBlue
     'cbb8f8a2d15268bd0cea5221e2c11994082ea1d2af7845b4dd58c51728bd6e7b' = 'nx.aspx, file name only (LevelBlue SpiderLabs)'
     '209bd3b57a87aa2adcfb17ad2d618c570b4a338c7b1b60176f1bd262425920c5' = 'nx.php, file name only (LevelBlue SpiderLabs)'
     'fa47401fc174698bcd621040c9b183f1abea56e17d5f7d992fec6118339aff00' = 'FujimiHelper.exe, file name only (LevelBlue SpiderLabs)'
+    # ReversingLabs
+    '82467fa1aa78855efa7a82b6592481c5e249bd8aa6fc5a11a85177f0ddbf4836' = 'PowerShell dropper of a Cobalt Strike beacon (ReversingLabs)'
+    '52cd6909d06b3fb07bb8bbde54ec317463051f2c937cc425d7fd12be9ae533c9' = 'PowerShell dropper of a Cobalt Strike beacon (ReversingLabs)'
+    # Guardz
+    '8c73ad1d52bc67b0fcb4b9a1b1b29ea242ba3fc8efbe3e89230d9e106da33863' = 'install-1.bat from 182.255.88.100, saved as C:\Windows\Temp\i.bat (Guardz)'
+    # Defensium
+    '3ad0699cb0dfab2bc009ba51e549c9a842c4cefca570274cc91c8c43198b6b23' = 'C# ASPX web shell that answers only to a key in a request header (Defensium)'
 }
 # END GENERATED IOC Hashes
 # December 8, 2026 .NET Framework fixes, from Microsoft's MSRC update guide (CVE-2026-142748, revision 2.1).
@@ -530,17 +550,19 @@ function Get-FixedWebBuild35 {
 # Fixed Windows revisions (UBR) per build. Fix: the normal update. Server 2025 and Win11 24H2 to 26H2 also have a lower
 # hotpatch fix (Hotpatch). Dec8 is the normal December 8 update, which is above the hotpatch fix but does not have this
 # fix; it is the only normal build between the two (Microsoft's release history, read 2026-12-15).
+# Bleed: the lowest revision with the CVE-2026-145705 (IIS2Bleed) fix of December 8, the hotpatch where there is one (MSRC;
+# Server 2016 has no row).
 # shortcut: Server 2012 / 2012 R2 and Win11 23H2 have no MSRC row, so no check; revisit if MSRC adds them.
 function Get-FixedOsRevision {
     param([int]$OsBuild, [bool]$IsServer)
     switch ($OsBuild) {
         14393 { @{ Fix = 9784 } }
-        17763 { @{ Fix = 9625 } }
-        { $_ -in 19044, 19045 } { @{ Fix = 7943 } }
-        20348 { @{ Fix = 6019 } }
-        26100 { if ($IsServer) { @{ Fix = 34034; Hotpatch = 33922; Dec8 = 34029 } } else { @{ Fix = 10251; Hotpatch = 10187; Dec8 = 10248 } } }
-        { $_ -in 26200, 26300 } { @{ Fix = 10251; Hotpatch = 10187; Dec8 = 10248 } }
-        28000 { @{ Fix = 3782 } }
+        17763 { @{ Fix = 9625; Bleed = 9623 } }
+        { $_ -in 19044, 19045 } { @{ Fix = 7943; Bleed = 7940 } }
+        20348 { @{ Fix = 6019; Bleed = 6016 } }
+        26100 { if ($IsServer) { @{ Fix = 34034; Hotpatch = 33922; Dec8 = 34029; Bleed = 33917 } } else { @{ Fix = 10251; Hotpatch = 10187; Dec8 = 10248; Bleed = 10185 } } }
+        { $_ -in 26200, 26300 } { @{ Fix = 10251; Hotpatch = 10187; Dec8 = 10248; Bleed = 10185 } }
+        28000 { @{ Fix = 3782; Bleed = 3779 } }
     }
 }
 # $Need: one row of Get-FixedOsRevision. From Hotpatch up to Dec8 a server is on the hotpatch track and has the fix.
@@ -551,12 +573,14 @@ function Get-OsPatchRow([int]$OsBuild, [int]$Ubr, $Need) {
     $at = "Windows $OsBuild.$Ubr"; $fix = "$OsBuild.$($Need.Fix)"
     if (Test-OsRevisionFixed $Need $Ubr) {
         $s = if ($Ubr -ge $Need.Fix) { "$at is at or above the CVE-2026-105519 fix ($fix)." } else { "$at has the CVE-2026-105519 fix through the December 10 hotpatch ($OsBuild.$($Need.Hotpatch))." }
-        if ($OsBuild -ne 14393) { $s += ' That update also includes the CVE-2026-145705 (IIS2Bleed) fix.' }
+        if ($Need.Bleed) { $s += ' That update also includes the CVE-2026-145705 (IIS2Bleed) fix.' }
         return [pscustomobject]@{ Severity = 'Info'; Text = $s }
     }
     $s = if ($Need.Hotpatch -and $Ubr -ge $Need.Hotpatch) { "$at has the December 8 update, not the December 10 one with the CVE-2026-105519 fix ($fix): install it." }
          else { "$at is BELOW the CVE-2026-105519 fix ($fix$(if ($Need.Hotpatch) { ", or $OsBuild.$($Need.Hotpatch) with hotpatching" })): install the December 10 out-of-band Windows update." }
-    [pscustomobject]@{ Severity = 'Medium'; Text = "$s This is a separate IIS bug, exploitable when an app uses ASP.NET Forms authentication or URL based authorization." }
+    $bleed = if (-not $Need.Bleed) { '' } elseif ($Ubr -ge $Need.Bleed) { ' This build has the CVE-2026-145705 (IIS2Bleed) fix.' }
+             else { ' This build also lacks the CVE-2026-145705 (IIS2Bleed) fix of December 8; Microsoft has reliable evidence that this bug is exploited (2026-12-16). The December 10 update fixes both.' }
+    [pscustomobject]@{ Severity = 'Medium'; Text = "$s This is a separate IIS bug, exploitable when an app uses ASP.NET Forms authentication or URL based authorization.$bleed" }
 }
 # Event and log times come as UTC or local; compare dates in local time, as Get-HotFix gives them.
 function ConvertTo-LocalTime([datetime]$Time) { if ($Time.Kind -eq [DateTimeKind]::Utc) { $Time.ToLocalTime() } else { $Time } }
@@ -1145,7 +1169,9 @@ $CmdRegex = @(
     # Field Effect (14 December): KH-END closes the output of a later variant, in place of NEMESIIS-END. HoneyLabs, Lupovis:
     # the NEMGUARD guard that closes the hole in memory after a break-in (its mutex and markers). Unit 42: the miner renamed
     # iisexpress_worker.exe (IIS Express has no program of that name)
-    'KH-END', 'NEMGUARD-', 'iisexpress_worker\.exe'
+    'KH-END', 'NEMGUARD-', 'iisexpress_worker\.exe',
+    # Microsoft, Beazley, ESET: the Autohunt worm (its tasks, program, loader download and report page)
+    'WinDefUpd(Boot)?(?!\w)', '(?<!\w)sihosts\.exe', '/sys/iis\.exe', 'iispost\.php'
 ) -join '|'
 # Machine-key theft (Field Effect, Rapid7, Huntress): file search, registry, appcmd / aspnet_regiis, in-process reflection,
 # WebConfigurationManager.GetSection("system.web/machineKey") (Huntress)
@@ -1255,9 +1281,12 @@ $HarvestRuleIds = @{
 }
 # Categories that are not about harvesting (the default evidence type of a "Harvest:" finding is data exfiltration).
 $HarvestEvidenceTypes = @{ 'IIS logging switched off' = 'PostExploitationActivity'; 'IIS module or GAC install' = 'Persistence'; 'IIS log deletion' = 'PostExploitationActivity' }
-# NEM-AV-001: Microsoft Defender names for this campaign (Microsoft Security blog, 2026-12-11) and for IIS module
+# NEM-AV-001: Microsoft Defender names for this campaign (Microsoft Security blog, 2026-12-11, updated 2026-12-15 with
+# the Autohunt worm; of the wide Convagent family only the two names Microsoft lists) and for IIS module
 # backdoors and web shells (Microsoft, 2022-07-26; Splunk "IIS Components"). The class names are not NemesIIS attribution.
 function Get-DefenderNameRating([string]$Name) {
+    if ($Name -match '^Worm:Win32/IISNemes\b|^Trojan:Win64/Convagent\.D[AB]!MTB') { return @{ Sev = 'High'; Label = 'NemesIIS Autohunt worm or its loader, CVE-2026-142748' } }
+    if ($Name -match '^Exploit:\w+/IISAuthBypass\b') { return @{ Sev = 'Medium'; Label = 'IIS exploit family from Microsoft''s NemesIIS hunting query' } }
     if ($Name -match '^(Exploit:Script/IISNemes|Behavior:Win32/(SuspSharePointInstance|SharePointLoadShell))\b') { return @{ Sev = 'High'; Label = 'NemesIIS exploit, CVE-2026-142748' } }
     if ($Name -match '^Exploit:(Win32/IISMemLeak|Script/IISLeak)\b') { return @{ Sev = 'Medium'; Label = 'IIS memory-leak exploit, CVE-2026-105519' } }
     if ($Name -match '^(Backdoor:MSIL/(SuspIISModule|OWAStealer)|Behavior:Win32/SuspGacInstall)\b') { return @{ Sev = 'High'; Label = 'IIS module backdoor' } }
@@ -1322,8 +1351,10 @@ function Test-SqlRiskyOption([string]$Text) {
 # record (Huntress). <name>.exe_<n>.b64: a payload sent in Base64 chunks (Symantec: cve.exe, GodPotato.exe; Field Effect:
 # svchost.exe). lib_<random>.b64: the second Field Effect web-shell drop. nms<digits or hex>.txt: command output
 # (HoneyLabs, HarfangLab). Chrome-<n>.exe: a miner loader (Bitdefender: Chrome-111.exe; HoneyLabs: Chrome-2.exe in the
-# attacker's S3 bucket). kh_of<id> and kh_ef<id>: command output and errors of a later variant (Field Effect).
-$TempNameRegex = '^(o_[A-Za-z0-9]{6}\.txt|KB\d+\.tmp|s\.b64|p\.ps1|svc\.exe|svchost\.exe|gp\.exe|iis2\.exe|nm-helper\.exe|winsvc\.exe|cve\.exe|nw\.exe|install\.ps1|zz_probe\.txt|nmx_[0-9a-fA-F]{8}\.txt|nem_[0-9a-fA-F]{8}\.txt|n[0-9a-fA-F]{12}\.txt|nem_probe\.txt|nn\.txt|nms[0-9a-fA-F]{4,}\.txt|client_console\.exe|Chrome-\d+\.exe|PotatoRun\.exe(\.b64)?|WebGrease\.Ext\.dll|hdbnljaf.*|o|e|WINMM\.dll|zoom\.exe|config_oegzvp\.tmp|avkiller.*\.zip|a\.zip|b\.bat|b\.dat|netsrv\.exe|netsvc\.exe|m15\.dll|install-1\.bat|nemesis_part_\d+\.txt|nemesis_collect\.ps1|ps_7194d050\.dat|nwt\.exe|tdup_trace\.log|\.X[0-9a-fA-F]{6}-u|nemesis_url-main_\d+\.txt|(cve|GodPotato|svchost)\.exe_\d+\.b64|lib_[A-Za-z0-9]+\.b64|kh_[oe]f[0-9A-Za-z]+)$'
+# attacker's S3 bucket). kh_of<id> and kh_ef<id>: command output and errors of a later variant (Field Effect). iis.exe,
+# iisadmin.exe(.exe), dllhost.exe and sihosts.exe: the Autohunt worm and its loader (Microsoft, Beazley, ESET); no Windows
+# program runs from Temp under these names, nor fontdrvhost.exe, a name of the iis2shell backdoor (Datadog, Fortgale).
+$TempNameRegex = '^(o_[A-Za-z0-9]{6}\.txt|KB\d+\.tmp|s\.b64|p\.ps1|svc\.exe|svchost\.exe|gp\.exe|iis2\.exe|nm-helper\.exe|winsvc\.exe|cve\.exe|nw\.exe|install\.ps1|zz_probe\.txt|nmx_[0-9a-fA-F]{8}\.txt|nem_[0-9a-fA-F]{8}\.txt|n[0-9a-fA-F]{12}\.txt|nem_probe\.txt|nn\.txt|nms[0-9a-fA-F]{4,}\.txt|client_console\.exe|Chrome-\d+\.exe|PotatoRun\.exe(\.b64)?|WebGrease\.Ext\.dll|hdbnljaf.*|o|e|WINMM\.dll|zoom\.exe|config_oegzvp\.tmp|avkiller.*\.zip|a\.zip|b\.bat|b\.dat|netsrv\.exe|netsvc\.exe|m15\.dll|install-1\.bat|nemesis_part_\d+\.txt|nemesis_collect\.ps1|ps_7194d050\.dat|nwt\.exe|tdup_trace\.log|\.X[0-9a-fA-F]{6}-u|nemesis_url-main_\d+\.txt|(cve|GodPotato|svchost)\.exe_\d+\.b64|lib_[A-Za-z0-9]+\.b64|kh_[oe]f[0-9A-Za-z]+|iis\.exe|iisadmin\.exe(\.exe)?|sihosts\.exe|dllhost\.exe|fontdrvhost\.exe)$'
 # HarfangLab, HoneyLabs: command output written to the web root as nms<digits or hex>.txt, so it can be downloaded.
 $WebOutputNameRx = '^nms[0-9a-f]{4,}\.txt$'
 # Temp file names that one source reported and that are short or plain, so Medium: SOCRadar's global campaign (cs_sync.exe
@@ -1334,8 +1365,9 @@ $WebOutputNameRx = '^nms[0-9a-f]{4,}\.txt$'
 # Program Files. eSentire: command output in n<7-8 digits>.txt. WithSecure: conhoz.exe, which the MyTaska task starts as
 # SYSTEM, upsupx3.exe, which makes that task, and cap.run-<hex>.ps1, a privilege escalation framework (first stage).
 # Huntress: datacheck.js, mcbuilder.exe and mrmcoreR.dll (possible Pikabot). The last two are also real files in System32:
-# only a copy in a Temp folder counts.
-$TempNameMediumRx = '^(cs_sync\.exe|zcs\.exe|recon2\.bat|zcj_(sam|sys)\.hiv|deliver\.out|srv\.bin|ps64\.exe|up2\.ps1|cred[1-6]\.ps1|collect2\.ps1|recon\.ps1(\.b64)?|l4\.(status|lock)|miner\.(version|log)|CSFalconService\.exe|n\d{7,8}\.txt|conhoz\.exe|upsupx3\.exe|cap\.run-[0-9a-f]+\.ps1|datacheck\.js|mcbuilder\.exe|mrmcorer\.dll)$'
+# only a copy in a Temp folder counts. Guardz: i.bat, the saved install-1.bat. Acronis TRU: biont_status.log and
+# hwa_status.log, written by the tool that loads vulnerable drivers. Microsoft: dll.exe, a name of the worm's loader.
+$TempNameMediumRx = '^(cs_sync\.exe|zcs\.exe|recon2\.bat|zcj_(sam|sys)\.hiv|deliver\.out|srv\.bin|ps64\.exe|up2\.ps1|cred[1-6]\.ps1|collect2\.ps1|recon\.ps1(\.b64)?|l4\.(status|lock)|miner\.(version|log)|CSFalconService\.exe|n\d{7,8}\.txt|conhoz\.exe|upsupx3\.exe|cap\.run-[0-9a-f]+\.ps1|datacheck\.js|mcbuilder\.exe|mrmcorer\.dll|i\.bat|(biont|hwa)_status\.log|dll\.exe)$'
 # Web shell names, for files in web roots and requests in the IIS log: w<8 hex> (Field Effect), _vti_<6 hex> (Huntress, in
 # aspnet_client / system_web / Config / App_Start), svc_<6> (Kaseya), settings_prod_* (Elastic), nxw3b (Cynet),
 # inject_memshell (Kaseya), win_upd (Sophos telemetry), resp1a2b3 and nms_k7p (Arctic Wolf: ASPX files exploit payloads
@@ -1402,15 +1434,46 @@ $RunKeyIocNames = @('WinComponent', 'WinHealthMonitor', 'WinHost', 'suFvKXWtWck'
 # ScanNet, CredHunt, UL2, POST2, CRED3-CRED6, W1, WPUT, FIX1, SCAN1, UPLOAD1) are plain names other software could use:
 # Medium. So are, each from one vendor: MyTaska (WithSecure: starts conhoz.exe as SYSTEM every five minutes, on 28 devices),
 # WHDL_ps_wget (WithSecure, a WinHost downloader), WinSvcCacheUpdate (Zscaler, starts nm-dog.bat) and IISCacheMaintenance
-# (Wiz, puts the web shell back at start-up); UpdateIntegrity (Huntress, restarts datacheck.js at logon). $Name is a
-# task name or a full task path.
+# (Wiz, puts the web shell back at start-up); UpdateIntegrity (Huntress, restarts datacheck.js at logon). High: WinDefUpd
+# (every 30 minutes) and WinDefUpdBoot (at logon), which the Autohunt worm makes to download its loader again as SYSTEM
+# (Microsoft, Beazley). Medium: "<name> HourlyUpdate <program>", the loader's own hourly task (Beazley), and
+# \Microsoft\Windows\fontdrvhost, the iis2shell backdoor (Fortgale). $Name is a task name or a full task path.
 function Get-IocTaskSeverity([string]$Name) {
     $leaf = $Name.Substring($Name.LastIndexOf('\') + 1)
     if ($leaf -in 'WinComponent', 'WinUpdate', 'WinWatchdog', 'WinHostUpdate', 'WinHostBoot', 'ZV7HqjIjz5', 'ZV7HqjIjz5Svc',
-        'WinNetCacheSvc', 'WinNetCacheSvcBoot', 'c2pytmp', 'c2sys', 'SysSh2', 'XMRIGM' -or
+        'WinNetCacheSvc', 'WinNetCacheSvcBoot', 'c2pytmp', 'c2sys', 'SysSh2', 'XMRIGM', 'WinDefUpd', 'WinDefUpdBoot' -or
         $leaf -match '^(MicrosoftEdgeUpdateTask[0-9a-f]{4}|npp_\d+m?)$' -or $Name -match '\\Microsoft\\Windows\\DeviceHealth\\D[0-9a-f]{10}$') { 'High' }
     elseif ($leaf -in 'WindowsTask', 'ScanNet', 'CredHunt', 'UL2', 'POST2', 'CRED3', 'CRED4', 'CRED5', 'CRED6', 'W1', 'WPUT', 'FIX1',
-        'SCAN1', 'UPLOAD1', 'MyTaska', 'WHDL_ps_wget', 'WinSvcCacheUpdate', 'IISCacheMaintenance', 'UpdateIntegrity' -or $Name -match '\\Microsoft\\Network\\svcn$') { 'Medium' }
+        'SCAN1', 'UPLOAD1', 'MyTaska', 'WHDL_ps_wget', 'WinSvcCacheUpdate', 'IISCacheMaintenance', 'UpdateIntegrity' -or
+        $Name -match '\\Microsoft\\(Network\\svcn|Windows\\fontdrvhost)$' -or $leaf -match '\S\s+HourlyUpdate\s+\S' -or (Test-FleetAgentName $leaf)) { 'Medium' }
+}
+# FleetAgent V8: WinUpdate or WinComponent with a random suffix in capitals and digits, as a task (WinUpdateZUJS3) or a Run
+# value (WinUpdateE7RH). Field Effect quotes other researchers, so Medium. Case matters: WinUpdateTool is not one of them.
+function Test-FleetAgentName([string]$Name) { $Name -cmatch '^Win(Update|Component)[0-9A-Z]{4,5}$' }
+# A Windows program name outside the Windows folders; returns its path. dllhost.exe: the Autohunt loader installs itself
+# under that name in Microsoft.NET\Framework\v3.5 and in Users\Public\MicrosoftEdgeUpdate (Beazley; Microsoft lists the name).
+# fontdrvhost.exe: iis2shell (Datadog, Fortgale). The real files are in System32, SysWOW64 (and the ARM folders) and the
+# component store; the Windows folder of a container counts as real too. A name without a folder is not judged.
+function Get-FakeSystemExe([string]$Text) {
+    $sys = '(System32|SysWOW64|SysArm32|SyChpe32|Sysnative)\\[^\\]+$'
+    $real = "\\Windows\\$sys|^%(SystemRoot|windir)%\\$sys|^$([regex]::Escape("$env:windir"))\\$sys|\\WinSxS\\"
+    foreach ($m in [regex]::Matches($Text, '(?:[A-Z]:|%\w+%|\\\\)[^"|<>*?&;:]*?\\(dllhost|fontdrvhost)\.exe(?![\w.])', 'IgnoreCase')) {
+        if ($m.Value -notmatch $real) { return $m.Value }
+    }
+}
+# Names of the Autohunt worm and its loader as a running program. sihosts.exe (ESET, Microsoft; the Windows file is
+# sihost.exe) and the double extension fit nothing else. The other names are short, so Medium.
+function Get-WormProcessSeverity([string]$Name) {
+    if ($Name -in 'sihosts.exe', 'iisadmin.exe.exe') { 'High' } elseif ($Name -in 'iis.exe', 'iisadmin.exe', 'dll.exe') { 'Medium' }
+}
+# NEM-RANSOM-004: a start option (Image File Execution Options) that keeps a program from starting. Sophos: Weaxor set
+# MinimumStackCommitInBytes for Synology Active Backup, Synology Drive, Baidu Netdisk and Aliyun Drive. Trend Micro (2023,
+# another attacker): the value 0x88888888 makes the program crash at start. Windows itself sets 32768 for svchost.exe. No
+# vendor gives a limit; 64 MB is ours, far above any real stack. Debugger (Field Effect) has honest uses, so it counts only for a backup or sync program.
+function Get-StartBlock([string]$Exe, $Stack, $Debugger) {
+    $n = if ($Stack -is [int]) { [long]$Stack -band 0xFFFFFFFFL } elseif ($Stack -is [uint32] -or $Stack -is [long]) { [long]$Stack } else { 0 }   # a DWORD above 2 GB reads as a negative number
+    if ($n -ge 64MB) { return "MinimumStackCommitInBytes is $n bytes: the program cannot start" }
+    if ($Debugger -and $Exe -match 'backup|synology|baidu|aliyun') { "Debugger is set to '$Debugger', so that program starts instead" }
 }
 # Engineering heuristic (no vendor signature): the Edge updater's task names with another program behind them. The real
 # tasks (MicrosoftEdgeUpdateTaskMachineCore / MachineUA, with or without a GUID) start MicrosoftEdgeUpdate.exe in EdgeUpdate.
@@ -1425,7 +1488,8 @@ function Test-OperatorServiceName([string]$Name) { $Name -match '^zc\d{14,}$' }
 # (Symantec): pythonw.exe in a 32-hex folder under ProgramData\Microsoft\Windows\Caches. SOCRadar: the svcd agent and
 # svcnet.exe, a modified chisel (one vendor, plain names: Medium). Datadog: the Go implant copies itself to
 # ProgramData\windows-check-tools.exe (one vendor: Medium). Zscaler: wmca-<8 hex> with nm-dog.bat, which keeps the miner
-# running (one vendor: Medium).
+# running (one vendor: Medium). Beazley: the two folders where the Autohunt loader installs itself as dllhost.exe.
+# Fortgale: the iis2shell copy fontdrvhost.exe. Firestorm Cyber: the folder Temp\nm, made through the web server.
 $script:DropPathRules = @(
     @{ Rx = '\\ProgramData\\DeviceHealth_(marker_)?[0-9a-f]{10}(\.txt)?(\\|$)'; Sev = 'High'; Note = 'Sorry ransomware staging (Huntress, Unit 42)' }
     @{ Rx = '\\SystemTemp\\nemesis_url(\\|$)'; Sev = 'High'; Note = 'Sorry ransomware loader staging (Unit 42)' }
@@ -1434,6 +1498,9 @@ $script:DropPathRules = @(
     @{ Rx = '\\ProgramData\\(svcd\\svcd|svcnet)\.exe$'; Sev = 'Medium'; Note = 'custom agent or modified chisel (SOCRadar)' }
     @{ Rx = '\\ProgramData\\windows-check-tools\.exe$'; Sev = 'Medium'; Note = 'Go backdoor copy (Datadog)' }
     @{ Rx = '\\ProgramData\\wmca-[0-9a-f]{8}(\\|$)'; Sev = 'Medium'; Note = 'miner guard folder with nm-dog.bat (Zscaler)' }
+    @{ Rx = '\\(Microsoft\.NET\\Framework(64)?\\v3\.5|Users\\Public\\MicrosoftEdgeUpdate)\\dllhost\.exe$'; Sev = 'Medium'; Note = 'NemesIIS Autohunt loader location (Beazley); the Windows file is only in System32 and SysWOW64' }
+    @{ Rx = '\\(ProgramData|AppData\\Roaming)\\Microsoft\\Windows\\fontdrvhost\.exe$'; Sev = 'Medium'; Note = 'iis2shell backdoor location (Fortgale); the Windows file is only in System32' }
+    @{ Rx = '\\Windows\\Temp\\nm$'; Sev = 'Medium'; Note = 'staging folder made through the web server (Firestorm Cyber)' }
 )
 function Get-DropArtifact([string]$Path) { foreach ($r in $DropPathRules) { if ($Path -match $r.Rx) { return $r } } }
 
@@ -1531,7 +1598,8 @@ function Get-ShAspxRating([bool]$Recent, [bool]$OfficeWebApps, [bool]$SrvSeen) {
 # --- NEM-NET-001: a single network match is not corroborated (addresses change hands, services are shared), so it keeps
 # its severity with Moderate confidence. A match only on a public file-sharing service is Medium / Low.
 $SharedServiceDomains = @('filebin.net', 'files.catbox.moe')
-# Scanner IPs on shared or dynamic infrastructure (cloud, hosting, mobile carrier), from 360, HoneyLabs, Field Effect and watchTowr:
+# Scanner IPs on shared or dynamic infrastructure (cloud, hosting, mobile carrier), from 360, HoneyLabs, Field Effect, watchTowr,
+# Defensium and Firestorm Cyber:
 # the catalogue marks them Low with an expiry date. Alone they are Medium / Low like a file-sharing service. A test keeps
 # this list equal to the catalogue.
 $SharedInfraIPs = @(
@@ -1556,7 +1624,10 @@ $SharedInfraIPs = @(
     '134.209.196.5','134.209.214.41','137.184.195.44','138.197.154.169','143.110.248.102','159.65.90.60',
     '159.223.33.120','162.243.114.228','178.62.196.82','178.128.46.165','64.227.158.5','27.130.115.161',
     '143.198.48.159','143.198.150.210','146.190.35.59','64.23.190.1','147.182.206.187','162.33.179.204',
-    '89.117.1.18','42.200.172.254','172.86.84.235'
+    '89.117.1.18','42.200.172.254','172.86.84.235',
+    '34.83.119.24','165.227.132.173','75.127.14.90','38.128.66.113','134.199.166.178','143.110.211.245',
+    '157.245.157.254','167.71.161.77','206.189.114.17','206.189.171.8','142.93.140.92','134.209.197.145',
+    '159.223.230.140','68.183.14.177','159.65.206.19','206.189.11.113','112.114.33.134','85.11.167.176'
 )
 function Get-NetIocRating([string]$Text) {
     $specific = $false
@@ -1615,6 +1686,10 @@ function Get-EventLogState($Oldest, [bool]$Found, [datetime]$Since) {
 
 # Paths where legitimate services/tasks rarely live
 $SuspPath = '\\Windows\\Temp\\|\\AppData\\Local\\Temp\\|\\ProgramData\\[^\\]+\.exe|\\ProgramData\\(netsvc|\.k-)|EdgeComponentStaging|\\Users\\Public\\|\\inetpub\\|winsvc\.exe|nm-helper|\\gp\.exe|\\svc\.exe|iis2\.exe|AGHelper|powershell(\.exe)?["]?\s+.*-(enc|e |encodedcommand|w hidden|windowstyle hidden)|certutil|mshta|-EncodedCommand'
+
+# Defender exclusions that fit an attacker's own folders and programs (Acronis). The last part: the Autohunt loader excludes
+# its own paths and processes (Microsoft). dllhost.exe in System32 is left out, because some vendors ask for that exclusion.
+$DefExclRx = 'netsvc|ProgramData\\pwsh\.exe|ProgramData\\\.k-|EdgeComponentStaging|\\Windows\\Temp|\\Users\\Public|\\AppData\\Local\\Temp|(^|\\)(iis|iisadmin|sihosts)\.exe(\.exe)?$|\\v3\.5\\dllhost\.exe'
 
 # ----------------------------------------------------------------- IIS / HTTPERR log parsing (structured, streaming)
 # One normalized record per request line. Each file is read once with a StreamReader (bounded memory, any line ending).
@@ -2122,6 +2197,8 @@ $script:LogPatterns = [ordered]@{
     'Public PoC marker in the URL'       = @{ Sev = 'Medium'; Rx = 'x-vultriggered|hackedhacked' }   # Arctic Wolf; the first write-up's marker
     'PoC marker from a community pack'   = @{ Sev = 'Medium'; Rx = $CommunityMarkerRx }   # ubais7, Tenrion618
     'Exploit probe path (Arctic Wolf)'   = @{ Sev = 'Medium'; Rx = '/(nemesiis-probe\.aspx|NonexistantProbe\.aspx\.js|Probe\.ashx|iisstart\.htm\.js)' }
+    # Field Effect: how the server treats an unmapped extension; the WSUS path as nemesiis-go misspells it
+    'Exploit probe path (Field Effect)'  = @{ Sev = 'Medium'; Rx = '/__nm_[0-9a-f]{8}_[0-9a-f]{8}\.aspz|(?<=\s)/ClientWebServic/' }
     'VB source in the URL'               = @{ Sev = 'Medium'; Rx = 'Shared(\+|%20|\s)Sub(\+|%20|\s)New|HttpContext\.Current|__ctrl\b|AppContextSwitches|_useLegacyPathHandling|CSharpCodeProvider|CompileAssemblyFromSource' }
     'VB conditional compile in the URL' = @{ Sev = 'Medium'; Rx = '(#|%23)(If|Const|End(\+|%20)?If|ExternalSource)(?![a-z])' }
     'Command output read-back o_xxxxxx.txt' = @{ Sev = 'Medium'; Rx = '/o_[a-z0-9]{6}\.txt' }
@@ -2303,7 +2380,7 @@ function Invoke-IisLogScan {
     }
     foreach ($b in Find-Iis2BleedPairs $bleed) {
         $st = $b.Stage; $rg = $b.Range
-        Add-Finding 'IIS rule NEM-HTTP-009: IIS2Bleed short-name 404 then 206 range read' 'Medium' ("{0}: {1} response(s) with HTTP 206 and Win32 status 998 within 30 s of a short-name 404, for example {2} 404 {3} and {4} 206 {5} ({6}:{7}). CVE-2026-145705 (HTTP.sys, not NemesIIS); it does not show that data leaked. Install the December Windows update." -f $b.ClientIp, $b.Count, $st.TimestampUtc.ToString('yyyy-MM-dd HH:mm:ss'), $st.UriStem, $rg.TimestampUtc.ToString('yyyy-MM-dd HH:mm:ss'), $rg.UriStem, (Split-Path $rg.SourceFile -Leaf), $rg.LineNumber) -EvidenceType ExploitationAttempt -Confidence Low -RuleId 'NEM-HTTP-009' -Extra @{ SourceIP = [string]$b.ClientIp; SourceFile = [string]$rg.SourceFile; SourceLineNumber = [string]$rg.LineNumber; HttpStatus = '206' }
+        Add-Finding 'IIS rule NEM-HTTP-009: IIS2Bleed short-name 404 then 206 range read' 'Medium' ("{0}: {1} response(s) with HTTP 206 and Win32 status 998 within 30 s of a short-name 404, for example {2} 404 {3} and {4} 206 {5} ({6}:{7}). CVE-2026-145705 (HTTP.sys, not NemesIIS), exploited according to Microsoft (2026-12-16); the pattern does not show that data leaked. Install the December Windows update." -f $b.ClientIp, $b.Count, $st.TimestampUtc.ToString('yyyy-MM-dd HH:mm:ss'), $st.UriStem, $rg.TimestampUtc.ToString('yyyy-MM-dd HH:mm:ss'), $rg.UriStem, (Split-Path $rg.SourceFile -Leaf), $rg.LineNumber) -EvidenceType ExploitationAttempt -Confidence Low -RuleId 'NEM-HTTP-009' -Extra @{ SourceIP = [string]$b.ClientIp; SourceFile = [string]$rg.SourceFile; SourceLineNumber = [string]$rg.LineNumber; HttpStatus = '206' }
     }
     if ($bleed.Count -ge 20000) { Add-Finding 'IIS rule NEM-HTTP-009: IIS2Bleed short-name 404 then 206 range read' 'Info' 'Only the first 20000 candidate requests were paired; a pair outside them can be missed.' }
     if ($notCorrelated) { Add-Finding 'Request correlation' 'Info' "Correlation used the first $MaxSuspicious suspicious requests; $notCorrelated more were left out of the correlation step only." }
@@ -2546,7 +2623,7 @@ $script:PatchInfo = [pscustomobject]@{ Known = ($null -ne $buildOk); Exposed = (
     ActiveFrom = $(if ($installedFix.Count) { Get-FixActiveFrom $installedFix $fixSetup $os.LastBootUpTime }) }
 # A server set up inside the window: the setup itself creates services, accounts and startup files that are reported below.
 if ($os.InstallDate -and $os.InstallDate -ge $Since) { Add-Finding 'Windows install date' 'Info' "Windows was installed on $($os.InstallDate), inside the window: setup activity (new services, accounts, startup files) shows up below. Run again with -Since after that date to leave it out." -EvidenceType Context }
-Add-Finding 'Patch' 'Info' 'Also install the December Windows cumulative update (fixes the related HTTP.sys bug CVE-2026-145705 "IIS2Bleed", which can leak web.config including an explicit machineKey). Patching does not invalidate keys that already leaked: rotate them if the server was reachable over HTTP/2 or HTTP/3 before the update.'
+Add-Finding 'Patch' 'Info' 'Also install the December Windows cumulative update. It fixes the related HTTP.sys bug CVE-2026-145705 "IIS2Bleed", which can leak web.config including an explicit machineKey and which Microsoft and CISA list as exploited since 2026-12-16. Patching does not invalidate keys that already leaked: rotate them if the server was reachable over HTTP/2 or HTTP/3 before the update.'
 }   # end step 1
 
 # ================================================================= 2. Windows services
@@ -2565,7 +2642,7 @@ foreach ($s in Get-CimInstance Win32_Service -ErrorAction SilentlyContinue) {
     $pn = [string]$s.PathName
     if (-not $pn) { continue }
     $fakeSvchost = ($pn -match '(\\|^"?)svchost\.exe') -and ($pn -notmatch '\\(System32|SysWOW64)\\svchost\.exe')   # anchored: SMSvcHost.exe is legitimate
-    if ($fakeSvchost -or $pn -match $SuspPath -or (Test-CmdIoc $pn)) {
+    if ($fakeSvchost -or (Get-FakeSystemExe $pn) -or $pn -match $SuspPath -or (Test-CmdIoc $pn)) {
         Add-Finding 'Suspicious service' 'High' "$($s.Name) [$($s.State)/$($s.StartMode) as $($s.StartName)]: $pn"
     }
     if (Test-OperatorServiceName $s.Name) { Add-Finding 'Service name of a NemesIIS operator (SOCRadar)' 'Medium' "$($s.Name) [$($s.State)/$($s.StartMode)]: $pn" }
@@ -2584,7 +2661,10 @@ Write-Section '3. Persistence: scheduled tasks, Run keys, Startup folder'
 foreach ($t in Get-ScheduledTask -ErrorAction SilentlyContinue) {
     $acts = (@($t.Actions) | ForEach-Object { ("{0} {1}" -f $_.Execute, $_.Arguments).Trim() }) -join ' ; '
     $taskSev = Get-IocTaskSeverity "$($t.TaskPath)$($t.TaskName)"
-    if ($taskSev) {
+    $fake = Get-FakeSystemExe $acts
+    if ($fake) {
+        Add-Finding 'Scheduled task starts a fake Windows program' 'High' "$($t.TaskPath)$($t.TaskName) [$($t.State)]: $acts. The Windows file of that name is not at $fake."
+    } elseif ($taskSev) {
         Add-Finding 'Scheduled task (IoC name)' $taskSev "$($t.TaskPath)$($t.TaskName) [$($t.State)]: $acts"
     } elseif (Test-FakeEdgeTask $t.TaskName $acts) {
         Add-Finding 'Edge update task starts another program' 'Medium' "$($t.TaskPath)$($t.TaskName) [$($t.State)]: $acts. The real task starts MicrosoftEdgeUpdate.exe in Microsoft\EdgeUpdate."
@@ -2622,6 +2702,8 @@ foreach ($k in $runKeys) {
         if ($psProps -contains $p.Name) { continue }
         $v = [string]$p.Value
         if ($p.Name -in $RunKeyIocNames) { Add-Finding 'Run key (IoC name)' 'High' "$k : $($p.Name) = $v" -Confidence Moderate -RuleId 'NEM-PERSIST-001' }
+        elseif (Get-FakeSystemExe $v) { Add-Finding 'Run key starts a fake Windows program' 'High' "$k : $($p.Name) = $v" -Confidence Moderate -RuleId 'NEM-PERSIST-001' }
+        elseif (Test-FleetAgentName $p.Name) { Add-Finding 'Run key (IoC name)' 'Medium' "$k : $($p.Name) = $v" -Confidence Moderate -RuleId 'NEM-PERSIST-001' }
         elseif ($v -match $SuspPath -or (Test-CmdIoc $v)) { Add-Finding 'Suspicious Run key' 'Medium' "$k : $($p.Name) = $v" }
     }
 }
@@ -2649,7 +2731,6 @@ try { foreach ($m in Get-LocalGroupMember -Group Administrators -ErrorAction Sto
 
 # Defender exclusions: attackers exclude their own folder before downloading the payload (Acronis)
 $defExclusions = @()   # also checked against the compile folders in 9f (Microsoft workaround)
-$DefExclRx = 'netsvc|ProgramData\\pwsh\.exe|ProgramData\\\.k-|EdgeComponentStaging|\\Windows\\Temp|\\Users\\Public|\\AppData\\Local\\Temp'
 try {
     $mp = Get-MpPreference -ErrorAction Stop
     $defExclusions = @($mp.ExclusionPath | Where-Object { $_ -and $_ -notmatch '^N/A' })
@@ -2686,6 +2767,12 @@ foreach ($d in $defRows) {
 }
 if ($defSource) { Add-Finding 'Defender detection' 'Info' "$($defRows.Count) Defender detection(s) since $($Since.ToString('yyyy-MM-dd'))$(if ($defSource -eq 'event log') { ', read from the Defender event log (1116, 1117) because the Defender cmdlets could not be used' }). Defender keeps a limited history." }
 else { Add-Finding 'Defender detection' 'Info' 'Defender detection history could not be read (not elevated, or another antivirus is in use).' }
+$startErr = $null
+foreach ($k in Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options' -ErrorAction SilentlyContinue -ErrorVariable startErr) {
+    $why = Get-StartBlock $k.PSChildName $k.GetValue('MinimumStackCommitInBytes') $k.GetValue('Debugger')
+    if ($why) { Add-Finding 'Program blocked from starting' 'Medium' "$($k.PSChildName): $why. Sophos saw the Weaxor ransomware stop backup agents this way before it encrypted files. The entry has no date, so it can be older than this campaign." -EvidenceType PostExploitationActivity -Confidence Moderate -RuleId 'NEM-RANSOM-004' }
+}
+if ($startErr) { Add-Finding 'Program blocked from starting' 'Info' "$(@($startErr).Count) start-option entry(s) could not be read. Security software can protect its own entry." }
 # NEM-RANSOM-003 (360: Weaxor clears the event logs and tampers with protection). Only the event-log service's own events.
 $clears = foreach ($e in @(Get-Evt -LogName 'System' -Id 104) + @(Get-Evt -LogName 'Security' -Id 1102)) {
     if ($e.ProviderName -ne 'Microsoft-Windows-Eventlog') { continue }
@@ -2755,7 +2842,10 @@ foreach ($sd in "$env:windir\System32", "$env:windir\SysWOW64") {
 # Names with a random part (Get-DropArtifact). A folder is reported once and the files in it are hashed.
 $dropGlobs = "$env:ProgramData\DeviceHealth_*", "$env:windir\SystemTemp\nemesis_url", "$env:windir\Temp\H_*",
     "$env:ProgramData\Microsoft\Windows\Caches\*\pythonw.exe", "$env:ProgramData\svcd\svcd.exe", "$env:ProgramData\svcnet.exe",
-    "$env:ProgramData\windows-check-tools.exe", "$env:ProgramData\wmca-*"
+    "$env:ProgramData\windows-check-tools.exe", "$env:ProgramData\wmca-*",
+    "$env:windir\Microsoft.NET\Framework*\v3.5\dllhost.exe", "$env:SystemDrive\Users\Public\MicrosoftEdgeUpdate\dllhost.exe",
+    "$env:ProgramData\Microsoft\Windows\fontdrvhost.exe", "$env:SystemDrive\Users\*\AppData\Roaming\Microsoft\Windows\fontdrvhost.exe",
+    "$env:windir\ServiceProfiles\*\AppData\Roaming\Microsoft\Windows\fontdrvhost.exe", "$env:windir\Temp\nm"
 foreach ($it in Get-Item -Path $dropGlobs -Force -ErrorAction SilentlyContinue) {
     $r = Get-DropArtifact $it.FullName
     if (-not $r) { continue }
@@ -2776,7 +2866,7 @@ $walked = 0
             $signer = Get-GenericNameSigner $f
             Add-Finding 'Suspicious temp file' (Get-IocFileSeverity $f.Name $recent ([bool]$signer)) "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime))$(if ($signer) { ", validly signed by $signer" })"
         }
-        elseif ($recent -and $f.Name -match $TempNameMediumRx) { Add-Finding 'Suspicious temp file (single vendor)' 'Medium' "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime)). One source reported this name (SOCRadar, Lupovis, Wiz, eSentire, WithSecure, Huntress or a community post on r/threatintel)." }
+        elseif ($recent -and $f.Name -match $TempNameMediumRx) { Add-Finding 'Suspicious temp file (single vendor)' 'Medium' "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime)). One source reported this name (SOCRadar, Lupovis, Wiz, eSentire, WithSecure, Huntress, Guardz, Acronis, Microsoft or a community post on r/threatintel)." }
         if ($recent -and $f.Extension -in '.exe', '.dll', '.ps1', '.tmp', '.zip', '.bat', '' -and $f.Length -lt 100MB) { Test-FileIoc $f.FullName 'temp' }
     }
 }
@@ -3100,6 +3190,9 @@ foreach ($p in $procs) {
         if ($sev -eq 'High') { $flaggedPids[[int]$p.ProcessId] = $true }
     }
     if ($p.Name -eq 'svchost.exe' -and $path -and $path -notmatch '\\(System32|SysWOW64)\\svchost\.exe$') { Add-Finding 'Fake svchost.exe (running)' 'High' "PID $($p.ProcessId): $path $cl"; $flaggedPids[[int]$p.ProcessId] = $true }
+    if (Get-FakeSystemExe $path) { Add-Finding "Fake $($p.Name) (running)" 'High' "PID $($p.ProcessId): $path $cl"; $flaggedPids[[int]$p.ProcessId] = $true }
+    $worm = Get-WormProcessSeverity $p.Name
+    if ($worm) { Add-Finding 'Process name of the NemesIIS Autohunt worm' $worm "PID $($p.ProcessId) $($p.Name): $path $cl"; if ($worm -eq 'High') { $flaggedPids[[int]$p.ProcessId] = $true } }
     if ($p.Name -eq 'zoom.exe' -and $path -match '\\Temp\\') { Add-Finding 'zoom.exe from Temp (side-loading)' 'High' "PID $($p.ProcessId): $path"; $flaggedPids[[int]$p.ProcessId] = $true }
     if ($path -match '\\Windows\\Temp\\|\\Users\\Public\\|\\ProgramData\\[^\\]+\.exe$' -or (Test-CmdIoc $cl)) { Add-Finding 'Process from suspicious path' 'High' "PID $($p.ProcessId) $($p.Name): $path $cl"; $flaggedPids[[int]$p.ProcessId] = $true }
 }
