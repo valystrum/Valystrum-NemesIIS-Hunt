@@ -6,6 +6,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-17
+
+The NemesIIS Autohunt worm, IIS2Bleed as an exploited bug, and eight new first-hand sources. Every new value was checked
+twice against its source page.
+
+### Changed
+- IIS2Bleed (CVE-2026-145705) is exploited: Microsoft says so since 2026-12-16 and CISA added it to the KEV catalog that
+  day. Step 1 now says when the Windows revision lacks this fix, and the documents no longer say that it is not exploited.
+- The worm's hosts and its program `sihosts.exe` are High (Microsoft, Beazley; before from ESET at Moderate). The address
+  `186.190.215[.]154` is High (SecurityHQ saw it run `whoami`), and `48.102.239[.]2` now has a role (Firestorm Cyber).
+
+### Added
+- 43 indicators, 690 in all, from Microsoft, Huntress, Field Effect, HoneyLabs, ReversingLabs, Guardz, Defensium, Firestorm
+  Cyber and SecurityHQ. 18 of them are Low with an expiry date: cloud hosts, or addresses that only sent the exploit check.
+- High: the worm's tasks `WinDefUpd` and `WinDefUpdBoot`; `sihosts.exe` and `iisadmin.exe.exe` as running programs; the
+  worm's file names in a Temp folder; a service, task, Run value or running program that uses `dllhost.exe` or
+  `fontdrvhost.exe` outside the Windows system folders; the Defender names of the worm and its loader.
+- `NEM-RANSOM-004` (Medium): a start option in the registry that keeps a program from starting, as the Weaxor ransomware
+  set for backup programs (Sophos, Field Effect).
+- Medium, one source each: the loader's `HourlyUpdate` task and its two install folders (Beazley); the iis2shell backdoor's
+  file and task `fontdrvhost` (Fortgale); FleetAgent tasks and Run values with a random suffix, and the request paths
+  `/__nm_<hex>_<hex>.aspz` and `/ClientWebServic/` (Field Effect); `i.bat` (Guardz); `biont_status.log` and
+  `hwa_status.log` (Acronis); the folder `C:\Windows\Temp\nm` (Firestorm Cyber); `iis.exe`, `iisadmin.exe` and `dll.exe` as
+  running programs (Microsoft).
+- README, response steps: remove the worm's tasks first, check that every December .NET package is installed (Sophos), and
+  delete the compile cache after the evidence is saved and the server is patched (AhnLab).
+
 ## [2.11.1] - 2026-12-16
 
 Huntress's update 9 of 2026-12-15 (21:30 UTC), read in full.
