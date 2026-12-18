@@ -6,6 +6,51 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-12-18
+
+Compiled exploit pages, the NEMGUARD guard, IIS2Bleed range requests and new first-hand reports from SentinelOne,
+ReversingLabs, Threatray, OffSec, N-able, Lupovis and ReliaQuest. Every new or changed value was compared with a saved copy of its
+source page.
+
+### Changed
+- `NEM-CACHE-001` also reads compiled page assemblies (`App_Web_*.dll`) in `Temporary ASP.NET Files`. ReversingLabs found
+  the injected VB code in the class name of 24,657 such DLLs, more than 99% of them exploitation; SentinelOne describes the
+  same. The finding names what the code does (Sorry ransomware delivery, command execution, output read-back, secret
+  theft or a probe), and is High only when the page was compiled while the server ran the unpatched code.
+- Any page under WinSxS now counts as the carrier in generated VB source: attackers also target `logon.aspx` and
+  `console.aspx` (ReversingLabs).
+- `89.117.1[.]18` is High (SentinelOne: it served a script that was run; before Low, as a probe). `197.255.224[.]29` and
+  `132.243.175[.]158` are High (SentinelOne gives the same role as WithSecure).
+- The hash of the genuine `zoom.exe` that attackers use for side-loading is High only in a Temp folder; elsewhere it is
+  Medium, as it is probably the real program (N-able).
+- The VB directive check in IIS logs also finds `#End ExternalSource` (Defensium).
+- IIS log rule findings show how long the request took, where the log has `time-taken`.
+- A command line or script block that matches both a High indicator and a weaker host rule is reported as the High
+  indicator row, which names the rule. Before, that row took the weaker rule's id and confidence.
+
+### Added
+- 106 indicators, 796 in all, from SentinelOne, Threatray, Lupovis, OffSec, HoneyLabs and Arctic Wolf. 23 of them are Low
+  with an expiry date: addresses that only sent a probe, cloud hosts, and a probably compromised relay.
+- `NEM-HTTP-012` (High): the NEMGUARD check that a compromised server sends to itself with the User-Agent
+  `nemesiis-local-guard` (OffSec, SentinelOne).
+- `NEM-HTTP-009`, where a site logs the `Range` header: two open-ended byte ranges answered 206 (Elastic, Lupovis), the
+  over-read range of an attackers' toolkit and the `iis2bleed-audit` User-Agent (Lupovis). Medium.
+- A copy of a registry hive (a file that starts with `regf`) new in a web root: High. Created in the window in a Temp
+  folder, `C:\ProgramData` or `C:\Users\Public`: Medium (SentinelOne, Lupovis).
+- `NEM-CMD-001` (Medium): tool markers that one vendor each reported, in command lines and script blocks (`ARTEX-AVK-`,
+  `NEMB1`, `MASSDEPLOY2`, `NMSRV12`, `c2.ashx?op=getbuild`, `Temporary_Listen_Addresses`).
+- DSHBackdoor's settings key, and a screen saver or logon script that starts it (Threatray): Medium. `AppInit_DLLs`
+  entries (Lupovis): Medium when the DLL is in a Temp folder, `C:\ProgramData` or `C:\Users\Public`, otherwise Info.
+- The NemMod backdoor assembly in a web root or the compile cache (`NEM-IIS-001`, Arctic Wolf), and its headers `X-Nem`,
+  `X-K` and `X-Q`.
+- Medium, one source each: SentinelOne's file, folder and web shell names, side-loading drops, the `upjob` task and the
+  `WsUsUpd` account; Lupovis's tool names, the `chp` task, the `svcprobe1` account, probe paths and implant reply
+  headers; a member added to a domain admin group (4728, 4756).
+- Harvest checks (ReliaQuest): the environment printed with `set` and filtered with `findstr` for cloud and AI provider
+  keys, and a file search for wallet secrets (`metamask`, `mnemonic`, `seed phrase`). High when `w3wp.exe` started the
+  command, Medium otherwise. The folder `C:\ProgramData\MinerMonitor` of a miner-management agent: Medium. Five listed
+  indicators have ReliaQuest as a second source.
+
 ## [2.12.0] - 2026-12-17
 
 The NemesIIS Autohunt worm, IIS2Bleed as an exploited bug, and eight new first-hand sources. Every new value was checked
