@@ -362,7 +362,7 @@ $IocHashes = @{
     'a07b4c8cb8c9703ea2a93e02f8e37c18b2c1ded8a01c35061abc8aafd6749636' = 'listed in the Huntress IOC CSV without a description'
     '30f1d6969e87afd2412be26dcd1bf2327345a76f718c40bddd5691f6123d28a2' = 'netsrv.exe / netsvc.exe miner, build 1 (Huntress, Acronis)'
     '29034afdc04c9ba19b0c14c4f62ac3adecebd161366f4dcb511f170b47bc4faa' = 'netsrv.exe / netsvc.exe miner, build 2 (Huntress, Acronis)'
-    '802d0178d4577b71094561bf590cb682c0fb4fcb8d5797e6ad4c2ade4f23edb9' = '1.ps1 from 45.86.68.64 (Huntress)'
+    '802d0178d4577b71094561bf590cb682c0fb4fcb8d5797e6ad4c2ade4f23edb9' = '1.ps1 from 45.86.68.64 (Huntress, ReliaQuest)'
     '65fd3e98119cdbbc9d47e6c521e35f3f382fadad31a3053bc019bdbf57ad687a' = 'nms_stage.exe (Huntress)'
     '651c19579d6448c72974c71e595fd5053e633a4fbd2cf03d8f6eb1814c51cc08' = 'payload.dat: Sorry ransomware package in C:\ProgramData\DeviceHealth_<10 hex> (Huntress)'
     'f0b037e52231c4e83a0eedac7662ff5dd968239dd24732b560eaecc45f0cc4bd' = 'project.xml: MSBuild inline task that loads the Sorry encryptor (Huntress)'
@@ -484,7 +484,7 @@ $IocHashes = @{
     'ba135902eab767b17147f7b6352febb81ea40b624b1e7d89d82a86cb29a89f25' = 'msedge.exe / fontdrvhost.exe - Polygon EtherHiding C2 implant (Datadog)'
     '3942c2478e7505d4bf14cbd6d7950ae80eca21d4e074137fa564f769993391ec' = 'msedge.exe / fontdrvhost.exe - Polygon EtherHiding C2 implant, another build (Datadog)'
     '304c528554cbe9dc262dd40cd8d1c8aeaa7fcfc748f456ea5dd86f13e7c91dd1' = '1.exe / windows-check-tools.exe - custom Go C2 implant (Datadog)'
-    'b67e9477a0abebe0d9eafdb295c6f085dd8f003f368c138e5529f9e3e728ec6a' = 'install-1.bat - MinerMonitor Node.js agent and XMRig installer (Datadog)'
+    'b67e9477a0abebe0d9eafdb295c6f085dd8f003f368c138e5529f9e3e728ec6a' = 'install-1.bat - MinerMonitor Node.js agent and XMRig installer (Datadog, ReliaQuest)'
     '1f9c4147e4f47efd381759bed6b84b9d058936a0e2d07846f3264837cc1d5b0f' = 'jer1.exe - WinRAR SFX and NSSM coin-miner installer (Datadog)'
     '66b1bb67e80b9db55f091d56f42c6e4b3c6886e928cb12a9e1f98730756c1c3a' = 'webshell.asp - public ASP command web shell (Datadog)'
     '1f017b6c26ffc10fc4dba80fd1156573d280c58bcb1f618a47a5f5c4b6eee6e2' = 'Meterpreter DLL talking to 196.251.102.210 (Datadog)'
@@ -516,7 +516,7 @@ $IocHashes = @{
     '648ac4311e9ccd70ebf9f7ee49b857ea410fd75327be6d9807d8119ca3db33f9' = 'Stage 2 PowerShell loader of a Cobalt Strike beacon (eSentire)'
     '96661e3d54e85246176c356549cb31dbcc02e6bfa840d8e2607c5d9885676d6d' = 'WolF web shell (eSentire)'
     '4e6ed73b67a01a3ca438d18f13a9f8c129b2a5a8d96064b3a825bb8a1dbcd467' = 'AntSword eval web shell, ant.aspx (eSentire)'
-    'de2282e3aa44d3876c1c242c98428bfb8c6c99d2143712afb2104621a8de1728' = 'EtherSnake, a Python backdoor that reads its C2 from a smart contract (eSentire)'
+    'de2282e3aa44d3876c1c242c98428bfb8c6c99d2143712afb2104621a8de1728' = 'EtherSnake, a Python backdoor that reads its C2 from a smart contract (eSentire, ReliaQuest)'
     # Microsoft
     '02c28d2dc4913434607a15947b93dc7c6185f7009f190bac8fc648e2d681fd41' = 'sihosts.exe, the NemesIIS Autohunt worm (Microsoft, Beazley; ESET gives its SHA-1)'
     '3915ffe2f8f9bf922b3c2932bc36567d3502eb3d4ea39c6227ebb178715e5647' = 'iis.exe / iisadmin.exe.exe, loader of the NemesIIS Autohunt worm (Microsoft, Beazley)'
@@ -1380,7 +1380,10 @@ $Harvest = [ordered]@{
     'Stored secrets search'      = 'findstr\s+/si.{0,400}(password|secret|connectionString|api_?key|token)'
     'Cloud instance credentials' = '169\.254\.169\.254|metadata\.google\.internal|latest/api/token|(?<!:40342)/metadata/identity'
     'Wi-Fi profiles'             = 'wlan\s+show\s+profile'
-    'Winlogon / env secrets'     = 'CurrentVersion\\Winlogon|Get-ChildItem\s+env:|\[Environment\]::GetEnvironmentVariables'
+    # ReliaQuest: the environment printed with set and filtered with findstr for cloud and AI provider keys, and the web
+    # root and user profiles searched for wallet terms (only the three that name wallet secrets; "bitcoin" alone does not).
+    'Winlogon / env secrets'     = 'CurrentVersion\\Winlogon|Get-ChildItem\s+env:|\[Environment\]::GetEnvironmentVariables|\bset\s*\|\s*findstr\b[^|&;]{0,200}?(aws_|azure_|api_?key|access_?key|secret|token)'
+    'Wallet search'              = '(findstr|select-string|\bsls\b)[^|&;]{0,400}?\b(metamask|mnemonic|seed\s?phrase)'
     'Domain discovery'           = 'net1?(\.exe)?"?\s+(user|group|view)\s+.{0,400}/domain|nltest|whoami(\.exe)?"?\s+/groups.{0,400}domain admins'
     # Microsoft (2026-12-11, ARTEX intrusions): Vault references, domain shares, the local Azure Arc identity endpoint and
     # potato privilege-escalation tools. Behaviour that Microsoft described, not attribution (NEM-ARTEX-004).
@@ -1663,7 +1666,8 @@ function Test-OperatorServiceName([string]$Name) { $Name -match '^zc\d{14,}$' }
 # Fortgale: the iis2shell copy fontdrvhost.exe. Firestorm Cyber: the folder Temp\nm, made through the web server.
 # SentinelOne (one vendor, Medium): the RAT staging folder, the side-loading pairs (a signed program next to the DLL it
 # loads), a renamed chisel, the wl.exe drop, a WUHealth script and clever.exe. Lupovis: the IIS2Bleed operator's
-# mimikatz output and scripts in ProgramData (a.log is left out: too plain).
+# mimikatz output and scripts in ProgramData (a.log is left out: too plain). ReliaQuest: the folder of a miner-management
+# agent installed in a December 10 wave (Datadog names the same MinerMonitor agent; the folder is ReliaQuest's only).
 $script:DropPathRules = @(
     @{ Rx = '\\ProgramData\\DeviceHealth_(marker_)?[0-9a-f]{10}(\.txt)?(\\|$)'; Sev = 'High'; Note = 'Sorry ransomware staging (Huntress, Unit 42)' }
     @{ Rx = '\\SystemTemp\\nemesis_url(\\|$)'; Sev = 'High'; Note = 'Sorry ransomware loader staging (Unit 42)' }
@@ -1679,6 +1683,7 @@ $script:DropPathRules = @(
     @{ Rx = '\\Users\\Public\\(Music\\(AppVShNotify\.exe|sspicli\.dll)|Downloads\\(JRService\.exe|JRTools\.dll)|Libraries\\runtime\.dll)$'; Sev = 'Medium'; Note = 'side-loading drop (SentinelOne)' }
     @{ Rx = '\\ProgramData\\(psl\.exe|libpsl-5\.dll|ag834_chisel\.exe|clever\.exe|w\\(wl\.exe|pc_stage\.log)|Microsoft\\Windows\\Caches\\WUHealth\\layera\.ps1)$'; Sev = 'Medium'; Note = 'attacker tool location (SentinelOne)' }
     @{ Rx = '\\ProgramData\\(mk\.stdout|a\.bat|a\.b64)$'; Sev = 'Medium'; Note = 'credential dump output or script of the IIS2Bleed operator (Lupovis)' }
+    @{ Rx = '\\ProgramData\\MinerMonitor(\\|$)'; Sev = 'Medium'; Note = 'miner-management agent folder (ReliaQuest)' }
 )
 function Get-DropArtifact([string]$Path) { foreach ($r in $DropPathRules) { if ($Path -match $r.Rx) { return $r } } }
 
@@ -1702,8 +1707,7 @@ $CmdRegex = "$CmdRegex|$ArtexMarkerRx|$RatMarkerRx"
 # encrypted RAT bundle), MASSDEPLOY2 (the shell deploy script),
 # c2.ashx?op=getbuild (the web shell C2) and Temporary_Listen_Addresses (an HttpListener on port 80 that needs no admin URL
 # reservation) (SentinelOne); NMSRV12 (Lupovis: the first line the Japan operator's beacon sends).
-$script:SingleVendorCmdRx = '(?<![\w-])artex-avk-|\bNEMB1\b|\bMASSDEPLOY2\b|\bNMSRV12\b|c2\.ashx\?op=getbuild|Temporary_Listen_Addresses'
-# Threatray: DSHBackdoor keeps its settings in Software\Microsoft\Windows\CurrentVersion\AppID\Config (Windows keeps AppIDs
+$script:SingleVendorCmdRx = '(?<![\w-])artex-avk-|\bNEMB1\b|\bMASSDEPLOY2\b|\bNMSRV12\b|c2\.ashx\?op=getbuild|Temporary_Listen_Addresses'# Threatray: DSHBackdoor keeps its settings in Software\Microsoft\Windows\CurrentVersion\AppID\Config (Windows keeps AppIDs
 # under Software\Classes\AppID, not there) and starts again as the PhotoFrame.scr screen saver or the wscript-host.cmd
 # logon script (UserInitMprLogonScript). One vendor: Medium; another logon script is only shown (Info).
 $script:DshConfigKey = 'Software\Microsoft\Windows\CurrentVersion\AppID\Config'
@@ -3141,7 +3145,7 @@ $dropGlobs = "$env:ProgramData\DeviceHealth_*", "$env:windir\SystemTemp\nemesis_
     "$env:windir\Temp\nem-rat-staging-*", "$env:SystemDrive\Users\Public\Music\AppVShNotify.exe", "$env:SystemDrive\Users\Public\Music\sspicli.dll",
     "$env:SystemDrive\Users\Public\Downloads\JRService.exe", "$env:SystemDrive\Users\Public\Downloads\JRTools.dll", "$env:SystemDrive\Users\Public\Libraries\runtime.dll",
     "$env:ProgramData\psl.exe", "$env:ProgramData\libpsl-5.dll", "$env:ProgramData\ag834_chisel.exe", "$env:ProgramData\clever.exe", "$env:ProgramData\w\wl.exe",
-    "$env:ProgramData\w\pc_stage.log", "$env:ProgramData\Microsoft\Windows\Caches\WUHealth\layera.ps1", "$env:ProgramData\mk.stdout", "$env:ProgramData\a.bat", "$env:ProgramData\a.b64"
+    "$env:ProgramData\w\pc_stage.log", "$env:ProgramData\Microsoft\Windows\Caches\WUHealth\layera.ps1", "$env:ProgramData\mk.stdout", "$env:ProgramData\a.bat", "$env:ProgramData\a.b64", "$env:ProgramData\MinerMonitor"
 foreach ($it in Get-Item -Path $dropGlobs -Force -ErrorAction SilentlyContinue) {
     $r = Get-DropArtifact $it.FullName
     if (-not $r) { continue }

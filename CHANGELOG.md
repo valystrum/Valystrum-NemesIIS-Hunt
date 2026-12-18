@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [2.13.0] - 2026-12-18
 
 Compiled exploit pages, the NEMGUARD guard, IIS2Bleed range requests and new first-hand reports from SentinelOne,
-ReversingLabs, Threatray, OffSec, N-able and Lupovis. Every new or changed value was compared with a saved copy of its
+ReversingLabs, Threatray, OffSec, N-able, Lupovis and ReliaQuest. Every new or changed value was compared with a saved copy of its
 source page.
 
 ### Changed
@@ -46,6 +46,10 @@ source page.
 - Medium, one source each: SentinelOne's file, folder and web shell names, side-loading drops, the `upjob` task and the
   `WsUsUpd` account; Lupovis's tool names, the `chp` task, the `svcprobe1` account, probe paths and implant reply
   headers; a member added to a domain admin group (4728, 4756).
+- Harvest checks (ReliaQuest): the environment printed with `set` and filtered with `findstr` for cloud and AI provider
+  keys, and a file search for wallet secrets (`metamask`, `mnemonic`, `seed phrase`). High when `w3wp.exe` started the
+  command, Medium otherwise. The folder `C:\ProgramData\MinerMonitor` of a miner-management agent: Medium. Five listed
+  indicators have ReliaQuest as a second source.
 
 ## [2.12.0] - 2026-12-17
 

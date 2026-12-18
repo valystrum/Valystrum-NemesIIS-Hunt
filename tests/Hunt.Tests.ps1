@@ -1320,6 +1320,31 @@ Describe 'Post-exploitation harvest categories (NEM-ARTEX-004)' {
     ) {
         $Cmd | Should -Match $Harvest[$Cat]
     }
+    # ReliaQuest: the environment printed with set and filtered for cloud and AI keys; the web root and user profiles
+    # searched for wallet terms.
+    It 'matches the secret search <Cmd> as <Cat>' -ForEach @(
+        @{ Cat = 'Winlogon / env secrets'; Cmd = 'cmd.exe /c set | findstr /i "AWS_"' }
+        @{ Cat = 'Winlogon / env secrets'; Cmd = 'cmd /c set|findstr /i "API_KEY TOKEN"' }
+        @{ Cat = 'Wallet search';          Cmd = 'findstr /s /i /m "bitcoin ethereum metamask" C:\inetpub\wwwroot\*.*' }
+        @{ Cat = 'Wallet search';          Cmd = "Get-ChildItem C:\Users -Recurse | Select-String -Pattern 'mnemonic','seed phrase'" }
+    ) {
+        $Harvest[$Cat] | Should -Not -BeNullOrEmpty
+        $Cmd | Should -Match $Harvest[$Cat]
+    }
+    It 'does not take <Cmd> for a secret search' -ForEach @(
+        @{ Cat = 'Winlogon / env secrets'; Cmd = 'cmd /c set | findstr /i PATH' }
+        @{ Cat = 'Winlogon / env secrets'; Cmd = 'cmd /c set | findstr /i JAVA_HOME & echo token' }
+        @{ Cat = 'Wallet search';          Cmd = 'findstr /i bitcoin C:\data\prices.txt' }
+        @{ Cat = 'Wallet search';          Cmd = 'echo metamask mnemonic' }
+        @{ Cat = 'Wallet search';          Cmd = "Select-String -Path C:\certs\*.txt -Pattern 'wallet','private key'" }
+    ) {
+        $Harvest[$Cat] | Should -Not -BeNullOrEmpty
+        $Cmd | Should -Not -Match $Harvest[$Cat]
+    }
+    It 'rates a wallet search High from the web server and Medium otherwise' {
+        Get-HarvestSeverity 'Wallet search' $true | Should -Be 'High'
+        Get-HarvestSeverity 'Wallet search' $false | Should -Be 'Medium'
+    }
     It 'does not count the Azure Arc endpoint twice' {
         'curl http://localhost:40342/metadata/identity/oauth2/token' | Should -Not -Match $Harvest['Cloud instance credentials']
     }
@@ -4208,7 +4233,7 @@ Describe 'Host signs from first-hand reports read on 15 December 2026' {
             'C:\ProgramData\Microsoft\Windows\Caches\0123456789abcdef0123456789abcdef\pythonw.exe', 'C:\ProgramData\svcd\svcd.exe',
             'C:\ProgramData\windows-check-tools.exe', 'C:\ProgramData\wmca-1a2b3c4d', 'C:\Windows\Microsoft.NET\Framework\v3.5\dllhost.exe',
             'C:\ProgramData\Microsoft\Windows\fontdrvhost.exe', 'C:\Windows\Temp\nm', 'C:\Windows\Temp\nem-rat-staging-0123456789abcdef0123456789abcdef',
-            'C:\Users\Public\Music\AppVShNotify.exe', 'C:\ProgramData\psl.exe', 'C:\ProgramData\mk.stdout'
+            'C:\Users\Public\Music\AppVShNotify.exe', 'C:\ProgramData\psl.exe', 'C:\ProgramData\mk.stdout', 'C:\ProgramData\MinerMonitor'
         foreach ($r in $DropPathRules) {
             $ex = @($examples | Where-Object { $_ -match $r.Rx })
             $ex.Count | Should -BeGreaterThan 0 -Because "the rule $($r.Note) needs an example path here"
@@ -4736,6 +4761,9 @@ Describe 'Release 2.13.0: compiled exploit assemblies, NEMGUARD, IIS2Bleed range
             @{ Path = 'C:\ProgramData\mk.stdout'; Hit = $true }
             @{ Path = 'C:\ProgramData\a.bat'; Hit = $true }
             @{ Path = 'C:\ProgramData\a.b64'; Hit = $true }
+            @{ Path = 'C:\ProgramData\MinerMonitor'; Hit = $true }
+            @{ Path = 'C:\ProgramData\MinerMonitor\agent.js'; Hit = $true }
+            @{ Path = 'C:\Program Files\MinerMonitor'; Hit = $false }
             @{ Path = 'C:\ProgramData\a.log'; Hit = $false }
             @{ Path = 'C:\Windows\System32\sspicli.dll'; Hit = $false }
             @{ Path = 'C:\ProgramData\Vendor\psl.exe'; Hit = $false }

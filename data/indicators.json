@@ -344,11 +344,11 @@
     "source_url": "https://sophos.com/en-us/blog/nemesiis-exploitation-targets-asp-net-machine-keys",
     "source_name": "Sophos",
     "first_seen": "2026-12-09",
-    "last_verified": "2026-12-13",
+    "last_verified": "2026-12-18",
     "confidence": "High",
     "attribution": "unattributed",
     "review_status": "Current",
-    "description": "Variant D loader (/x, /nw.exe, /hit)",
+    "description": "Variant D loader (/x, /nw.exe, /hit); ReliaQuest: PowerShell payload staging",
     "rule_id": "NEM-NET-001"
   },
   {
@@ -392,11 +392,11 @@
     "source_url": "https://sophos.com/en-us/blog/nemesiis-exploitation-targets-asp-net-machine-keys",
     "source_name": "Sophos",
     "first_seen": "2026-12-09",
-    "last_verified": "2026-12-13",
+    "last_verified": "2026-12-18",
     "confidence": "High",
     "attribution": "unattributed",
     "review_status": "Current",
-    "description": "1.ps1 in-memory loader",
+    "description": "1.ps1 in-memory loader (Sophos, ReliaQuest)",
     "rule_id": "NEM-NET-001"
   },
   {
@@ -4008,11 +4008,11 @@
     "source_url": "https://github.com/huntresslabs/threat-intel/blob/main/2026/2026-12/20261210_IoC_NemesIIS.csv",
     "source_name": "Huntress",
     "first_seen": "2026-12-12",
-    "last_verified": "2026-12-13",
+    "last_verified": "2026-12-18",
     "confidence": "High",
     "attribution": "unattributed",
     "review_status": "Current",
-    "description": "1.ps1 from 45.86.68.64 (Huntress)",
+    "description": "1.ps1 from 45.86.68.64 (Huntress, ReliaQuest)",
     "rule_id": "NEM-HASH-001"
   },
   {
@@ -7872,11 +7872,11 @@
     "source_url": "https://securitylabs.datadoghq.com/articles/nemesiis-exploitation-and-detection/",
     "source_name": "Datadog",
     "first_seen": "2026-12-11",
-    "last_verified": "2026-12-13",
+    "last_verified": "2026-12-18",
     "confidence": "High",
     "attribution": "unattributed",
     "review_status": "Current",
-    "description": "install-1.bat - MinerMonitor Node.js agent and XMRig installer (Datadog)",
+    "description": "install-1.bat - MinerMonitor Node.js agent and XMRig installer (Datadog, ReliaQuest)",
     "rule_id": "NEM-HASH-001"
   },
   {
@@ -10242,11 +10242,11 @@
     "source_url": "https://www.esentire.com/blog/iis-it-over-yet-tracking-nemesiis-exploitation-and-post-compromise-activity",
     "source_name": "eSentire",
     "first_seen": "2026-12-10",
-    "last_verified": "2026-12-15",
+    "last_verified": "2026-12-18",
     "confidence": "High",
     "attribution": "unattributed",
     "review_status": "Current",
-    "description": "EtherSnake, a Python backdoor that reads its C2 from a smart contract (eSentire)",
+    "description": "EtherSnake, a Python backdoor that reads its C2 from a smart contract (eSentire, ReliaQuest)",
     "rule_id": "NEM-HASH-001"
   },
   {
