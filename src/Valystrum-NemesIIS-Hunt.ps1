@@ -70,7 +70,7 @@
 
 .NOTES
     Product:   Valystrum NemesIIS Hunt
-    Version:   2.13.0
+    Version:   2.14.0
     Copyright: (c) 2026 Valystrum and contributors
     License:   MIT (see LICENSE)
     Project:   valystrum-nemesiis-hunt - contributions welcome, see CONTRIBUTING.md
@@ -108,7 +108,7 @@ $ErrorActionPreference = 'Continue'
 # -SummaryOnly: no console text, so standard output holds only the summary line. Script scope: the caller's session is not changed.
 if ($SummaryOnly) { $PSDefaultParameterValues = @{ 'Write-Host:InformationAction' = 'Ignore' }; $WarningPreference = 'SilentlyContinue' }
 $ScriptStart = Get-Date
-$ScriptVersion = '2.13.0'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
+$ScriptVersion = '2.14.0'   # keep equal to "Version:" in the header and the top entry of CHANGELOG.md (a test checks it)
 $script:SuspiciousRequests = New-Object System.Collections.Generic.List[object]
 $script:HostProcessSignals = New-Object System.Collections.Generic.List[object]
 $script:PatchInfo = $null   # set in step 1; $null (logs only, or the step was skipped) means the patch time is unknown
@@ -151,7 +151,7 @@ if (-not [Environment]::Is64BitProcess -and [Environment]::Is64BitOperatingSyste
 # ----------------------------------------------------------------- IoCs (refanged)
 # Newest last_verified date in data/indicators.json: the indicator lists below were last checked then (report column CatalogueAsOf).
 # BEGIN GENERATED IOC AsOf (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
-$CatalogueAsOf = '2026-12-18'
+$CatalogueAsOf = '2026-12-29'
 # END GENERATED IOC AsOf
 # BEGIN GENERATED IOC IPs (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
 $IocIPs = @(
@@ -182,7 +182,7 @@ $IocIPs = @(
     '189.105.65.64','210.1.226.5','66.154.101.49','47.243.64.18','177.11.55.112','38.98.2.33',
     '38.98.2.44','67.205.0.146','170.39.193.185','176.52.129.69','111.93.127.58','120.29.5.1',
     '189.172.26.35','181.193.33.234','64.89.161.7','192.163.172.224','193.143.1.163','64.178.113.197',
-    '208.169.82.141',
+    '208.169.82.141','51.158.203.95','165.227.148.134',
     # SentinelOne
     '132.243.175.158','197.255.224.29','89.117.1.18','2.56.122.244','206.187.203.9','209.99.185.133',
     '195.58.140.157','186.123.145.205','3.21.38.11','5.230.251.53','38.60.199.128','79.124.60.210',
@@ -199,6 +199,7 @@ $IocIPs = @(
     '34.47.245.141','34.84.39.66','168.232.86.184','185.93.68.89','176.120.22.147','64.227.72.63',
     '165.22.200.180','188.166.120.117','178.62.234.98','159.223.230.42','188.166.51.155','178.128.255.164',
     '167.71.66.220','167.99.45.48','178.62.233.225','103.94.227.35','43.133.180.96','118.193.77.16',
+    '85.11.167.176','160.119.71.127','91.92.47.16',
     # Acronis
     '95.179.136.140','144.31.6.10','130.94.109.54','182.255.88.100','2.57.122.129','130.94.92.168',
     '151.2.181.218','179.43.140.215','172.245.80.44','141.95.72.59','15.235.234.199','38.76.210.37',
@@ -234,8 +235,9 @@ $IocIPs = @(
     '211.43.12.103','144.172.96.5','188.166.8.16','5.189.159.37','218.255.96.245','164.92.153.42',
     '167.99.41.116','206.189.1.160','209.38.110.126','146.190.229.28','178.128.250.176','188.166.104.135',
     '1.164.244.241','76.13.43.70','182.254.155.85','34.83.119.24','142.93.140.92','134.209.197.145',
-    '159.223.230.140','68.183.14.177','159.65.206.19','206.189.11.113','112.114.33.134','85.11.167.176',
-    '104.245.174.100','159.122.90.5','134.209.65.117',
+    '159.223.230.140','68.183.14.177','159.65.206.19','206.189.11.113','112.114.33.134','104.245.174.100',
+    '159.122.90.5','134.209.65.117','209.222.98.192','93.152.221.84','103.47.145.180','185.78.164.20',
+    '85.215.224.221','167.71.12.187','134.209.86.66','146.190.29.220','188.166.43.83','159.223.237.18',
     # Elastic
     '186.240.199.73','69.48.229.90','149.104.111.81',
     # Arctic Wolf
@@ -284,7 +286,15 @@ $IocIPs = @(
     '167.71.161.77','206.189.114.17','206.189.171.8',
     # OffSec
     '132.243.219.70','174.142.46.24','82.223.0.171','101.43.48.195','188.166.101.170','142.93.230.41',
-    '54.255.159.66','176.123.6.128'
+    '54.255.159.66','176.123.6.128',
+    # ReversingLabs
+    '154.217.234.2',
+    # Seqrite
+    '141.98.11.215','199.247.21.239',
+    # Guardz
+    '111.77.228.4',
+    # Forescout
+    '5.180.31.24'
 )
 # END GENERATED IOC IPs
 # BEGIN GENERATED IOC Domains (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
@@ -330,7 +340,11 @@ $IocDomains = @(
     '38-86-78-97.sslip.io','cloud.hello-guitar.com','sendio.si','pool.xmr.pw','ftalr-45-83-220-211.free.pinggy.net','lxegh-23-234-91-217.run.pinggy-free.link',
     'ngylj-23-234-91-217.run.pinggy-free.link','gwwhz-173-249-252-81.free.pinggy.net',
     # Threatray
-    'yk.bjgdgn.com','24357.6skw.com','123872.xyz','pub-9f713b44098e49fc88246a955a24dd58.r2.dev'
+    'yk.bjgdgn.com','24357.6skw.com','123872.xyz','pub-9f713b44098e49fc88246a955a24dd58.r2.dev',
+    # ReversingLabs
+    '179-43-183-154.sslip.io','179.43.183.154.nip.io',
+    # Forescout
+    'ftp2.zhzy999.net','d.zhzy999.net'
 )
 # END GENERATED IOC Domains
 # BEGIN GENERATED IOC Hashes (tools/Sync-Iocs.ps1 -Write; edit data/indicators.json, not this block)
@@ -338,7 +352,7 @@ $IocHashes = @{
     # Rapid7
     '49802358d111c1e28a9919f50cc3e42f146381ec27bf3135c32035866ff3f377' = 'Wmdrb - Cobalt Strike loader (Rapid7)'
     # Field Effect
-    '92e0ef107b8f1091b57d552075417d246cb2ece5abef48c85da58d63c4bb7bbd' = 'Variant D loader script (Field Effect)'
+    '92e0ef107b8f1091b57d552075417d246cb2ece5abef48c85da58d63c4bb7bbd' = 'Variant D loader script (Field Effect); the file x from 149.104.111.71 (ThreatLocker)'
     'f004643fe2538eae4051661e0a567498d46c81c934bf0e0a8ea2ed454e39cc41' = 'nw.exe - TDGate RAT / miner (Field Effect)'
     '848b00a1917641c94c516f7df6f76cd15430067227fdcb8dbefb75645c8f2259' = 'cve.exe (Field Effect)'
     '64e12790ce9c2034a88f5ab07bbce5ff7f44a0709e06b908a52df239b0ab8cdb' = 'WINMM.dll - side-loaded payload (Field Effect)'
@@ -350,7 +364,7 @@ $IocHashes = @{
     '1a7e72ba208a6bf250530ff5b7796fda7aa23fb7db9ddcde0f894675b48529c0' = 'recovery-stage.ps1 (Huntress)'
     '1e2d3265e4b6eb47f79a5b0aa7c81e809aece78f302b328054dce44be4e11e96' = 'Administrator_svc.ps1 (Huntress)'
     '3759c83512fb5e5012177285393a5ddcc3b221ca426373da997d5dd7dc029adb' = 'batch script that installs the netsrv miner (Huntress)'
-    '5ca0e85ccae777ee3e0ffcf3588bc7fe03229753f4e9e49331426ef7a28c1257' = 'NukeRAT payload from kaquanhao OSS (Huntress)'
+    '5ca0e85ccae777ee3e0ffcf3588bc7fe03229753f4e9e49331426ef7a28c1257' = 'NukeRAT payload from kaquanhao OSS (Huntress); its C2 is 154.217.234.2 (ReversingLabs)'
     '904f2ba6d5a4d7d1987170f87d21b6d8c2cb32dc17bb2a3576e168ea2fd6dbb9' = 'EfsRuntime.cs.gz (Huntress)'
     '90a17fd47fe1042cd86ae32fba8d9a5ccdef6162578d9c384fe534112700fb64' = 'Invoke-ConPtyShell.ps1 (Huntress)'
     '99d8cac47b4375cc521d625fdbb3ef80dd735fb0b698c79b5d43dac1fb974820' = 'ASPX web shell (Huntress)'
@@ -364,9 +378,9 @@ $IocHashes = @{
     '29034afdc04c9ba19b0c14c4f62ac3adecebd161366f4dcb511f170b47bc4faa' = 'netsrv.exe / netsvc.exe miner, build 2 (Huntress, Acronis)'
     '802d0178d4577b71094561bf590cb682c0fb4fcb8d5797e6ad4c2ade4f23edb9' = '1.ps1 from 45.86.68.64 (Huntress, ReliaQuest)'
     '65fd3e98119cdbbc9d47e6c521e35f3f382fadad31a3053bc019bdbf57ad687a' = 'nms_stage.exe (Huntress)'
-    '651c19579d6448c72974c71e595fd5053e633a4fbd2cf03d8f6eb1814c51cc08' = 'payload.dat: Sorry ransomware package in C:\ProgramData\DeviceHealth_<10 hex> (Huntress)'
+    '651c19579d6448c72974c71e595fd5053e633a4fbd2cf03d8f6eb1814c51cc08' = 'payload.dat: Sorry ransomware package (Variant B) in C:\ProgramData\DeviceHealth_<10 hex> (Huntress, Seqrite)'
     'f0b037e52231c4e83a0eedac7662ff5dd968239dd24732b560eaecc45f0cc4bd' = 'project.xml: MSBuild inline task that loads the Sorry encryptor (Huntress)'
-    '79b3b8b1760bb33a4040d6c4c7d23937492cc8805c0ed0d65bd0e942ebfe633d' = 'FileEncryptor20.dll: decrypted Sorry encryptor; it runs in memory, so a file with this hash is rare (Huntress)'
+    '79b3b8b1760bb33a4040d6c4c7d23937492cc8805c0ed0d65bd0e942ebfe633d' = 'FileEncryptor20.dll: decrypted Sorry encryptor (Variant B, C2 198.211.104.54); it runs in memory, so a file with this hash is rare (Huntress, Seqrite)'
     '96464d68a41b787d7499302bf37ccaac511f8c144588e299ca782f26025c6f38' = 'datacheck.js, restarted at logon by the UpdateIntegrity task (Huntress; possible Pikabot, not confirmed)'
     'af80fcd4741a28c7505b0ca378ff8c9eb25dc869031b8b7a45c574271703a063' = 'mrmcoreR.dll, a malicious DLL loaded by a copy of the Windows tool mcbuilder.exe (Huntress; possible Pikabot, not confirmed)'
     # Sophos
@@ -518,10 +532,10 @@ $IocHashes = @{
     '4e6ed73b67a01a3ca438d18f13a9f8c129b2a5a8d96064b3a825bb8a1dbcd467' = 'AntSword eval web shell, ant.aspx (eSentire)'
     'de2282e3aa44d3876c1c242c98428bfb8c6c99d2143712afb2104621a8de1728' = 'EtherSnake, a Python backdoor that reads its C2 from a smart contract (eSentire, ReliaQuest)'
     # Microsoft
-    '02c28d2dc4913434607a15947b93dc7c6185f7009f190bac8fc648e2d681fd41' = 'sihosts.exe, the NemesIIS Autohunt worm (Microsoft, Beazley; ESET gives its SHA-1)'
+    '02c28d2dc4913434607a15947b93dc7c6185f7009f190bac8fc648e2d681fd41' = 'sihosts.exe, the NemesIIS Autohunt worm (Microsoft, Beazley, Forescout; ESET gives its SHA-1)'
     '3915ffe2f8f9bf922b3c2932bc36567d3502eb3d4ea39c6227ebb178715e5647' = 'iis.exe / iisadmin.exe.exe, loader of the NemesIIS Autohunt worm (Microsoft, Beazley)'
-    '9a58148e4e1c76300bfb963558d0c8a66bee0a7f8a724ec91b6b3b05c0081b83' = 'Loader of the NemesIIS Autohunt worm (Microsoft)'
-    '31ded54b265bfca16fcf092de87066e39c57c492a80ad967b5d4cc21998c7ac3' = 'The NemesIIS Autohunt worm, a second build (Microsoft)'
+    '9a58148e4e1c76300bfb963558d0c8a66bee0a7f8a724ec91b6b3b05c0081b83' = 'Loader of the NemesIIS Autohunt worm (Microsoft, Forescout)'
+    '31ded54b265bfca16fcf092de87066e39c57c492a80ad967b5d4cc21998c7ac3' = 'The NemesIIS Autohunt worm, a second build (Microsoft, Forescout)'
     # LevelBlue
     'cbb8f8a2d15268bd0cea5221e2c11994082ea1d2af7845b4dd58c51728bd6e7b' = 'nx.aspx, file name only (LevelBlue SpiderLabs)'
     '209bd3b57a87aa2adcfb17ad2d618c570b4a338c7b1b60176f1bd262425920c5' = 'nx.php, file name only (LevelBlue SpiderLabs)'
@@ -529,6 +543,8 @@ $IocHashes = @{
     # ReversingLabs
     '82467fa1aa78855efa7a82b6592481c5e249bd8aa6fc5a11a85177f0ddbf4836' = 'PowerShell dropper of a Cobalt Strike beacon (ReversingLabs)'
     '52cd6909d06b3fb07bb8bbde54ec317463051f2c937cc425d7fd12be9ae533c9' = 'PowerShell dropper of a Cobalt Strike beacon (ReversingLabs)'
+    '68d7093b581fcbc1e833dc523d016d6618c9e53881e1cd8965bf2e56b171410a' = 'nk_fud_multi4.exe, NukeRAT from 179.43.183.154, saved as C:\Windows\Temp\nkp6.exe on an affected server (ReversingLabs; WithSecure saw the delivery)'
+    '9a5e5e58f2e4a3e394ba47acdd167a707c179b06ee6b6a103debb8ce5c217fa8' = 'nk_fud_a.exe, a second NukeRAT build from 179.43.183.154; not seen on a victim (ReversingLabs)'
     # Guardz
     '8c73ad1d52bc67b0fcb4b9a1b1b29ea242ba3fc8efbe3e89230d9e106da33863' = 'install-1.bat from 182.255.88.100, saved as C:\Windows\Temp\i.bat (Guardz)'
     # Defensium
@@ -554,9 +570,21 @@ $IocHashes = @{
     '6182af5049da253038d9fba57d4c5b9094a6d6c05726bfa34f9badc8331787ef' = 'DSHBackdoor variant, a family deployed through NemesIIS (Threatray)'
     '6324a862350dda09217a62f19f42fdbcd727d7638c2ddaab42d35b79c74a2be5' = 'TDGate, Windows variant (Threatray)'
     '60db43c2b735e6c9287eb11e2c2127f9873e7868754831e86388af1d76a9ea35' = 'TDGate, Windows variant (Threatray)'
+    # Seqrite
+    '33e2972836180534766168e6971e8ac2ec098b849bba6fa6de45499e6d86bad0' = 'FileEncryptor20.dll: Sorry ransomware Variant A with its C2 143.198.171.155, same hash in two waves; it runs in memory, so a file with this hash is rare (Seqrite)'
+    '9320afe66c18375ed34127874ab1ea7cbaf0e4cd845281da5cb40b515ff05533' = 'payload.dat: Sorry ransomware Variant A package in C:\ProgramData\DeviceHealth_<10 hex>, identical in three folders (Seqrite)'
+    # ThreatLocker
+    '9916f2460dd65e01a3144dfe4287208d77d4abcd4040acdf697b256146a8253d' = 'bootstrap.ps1, stage 2 of the Millenium RAT and miner chain from 77.239.124.139:6477/v1/bootstrap (ThreatLocker)'
+    '6256c955f4f406ec5bdecdcb5f64c10bbb05981e23f58f3956760d8ca3b92938' = 'agent.exe, Millenium RAT v4.6 from 77.239.124.139:6477/v1/agent (ThreatLocker)'
+    '7c59fac38d9468e0f6fdc8edbc8225fc47d5904b658be62b8c475cd2ce02950b' = 'report.ps1: sends the last lines of the miner log to /v1/log (ThreatLocker); a small script that may differ per host'
+    '3a6b60c17904faeb7c0697f55c1f1bba31a098f7d00993109c943ecdff8d00a5' = 'watchdog.cmd: keeps the XMRig miner daemon.exe running (ThreatLocker); a small script that may differ per host'
+    # Forescout
+    '8faf7ac5e6e60927a2e5a6e34891bfd57dcb9b09bde1c7f0cfdf1ce09e444d08' = 'App.Core.dll, a managed IIS implant (module App.Core.RequestModule) from an attacker''s open directory, not from a victim (Forescout)'
+    '29dc8ce5c77b2aa1ddccdaa76ee17dd3f0d45e4b1aef789a699850d17e791786' = 'Native loader related to the NemesIIS Autohunt worm, from an attacker''s open directory (Forescout)'
 }
 # END GENERATED IOC Hashes
-# December 8, 2026 .NET Framework fixes, from Microsoft's MSRC update guide (CVE-2026-142748, revision 2.1).
+# December 8, 2026 .NET Framework fixes, from Microsoft's MSRC update guide (CVE-2026-142748, revision 2.2 of 2026-12-23,
+# which only made the updates offered to Hyper-V systems; the fixed builds are unchanged).
 # Windows Server 2012 / 2012 R2 have no row: Microsoft lists no fix for them.
 $FixKBs = @{
     'KB5134786' = 'Server 2016 / Win10 1607, .NET 3.5 + 4.6.2-4.7.2 (in cumulative update)'
@@ -717,12 +745,14 @@ function Get-AttemptOutcomeState($Times, [int]$Untimed, $Patch, [bool]$Exposed) 
     if ($state -eq 'Patched' -and $Exposed) { 'Exposed' } else { $state }
 }
 # Rows that only show a try (a request, an error event, a carrier read, an inbound connection), all with a time the outcome
-# check reads. NEM-HTTP-009 is an HTTP.sys bug that the .NET fix does not close; host evidence keeps its rating.
+# check reads. NEM-HTTP-009 (IIS2Bleed, an HTTP.sys bug) and NEM-HTTP-013 (CVE-2026-105519, an IIS bug) have their own
+# Windows fixes, which the .NET fix does not replace; host evidence keeps its rating.
 $ProbeChecks = 'IIS log: *', 'IIS rule NEM-HTTP-0*', 'Attacker-IP / exploit requests in IIS logs', 'Related exploitation sequence',
-    'ViewState verification failed (1316)', 'ASP.NET traversal error (1309)', 'w3wp read WinSxS default.aspx (4663)', 'Firewall log: attacker IP'
+    'ViewState verification failed (1316)', 'ASP.NET traversal error (1309)', 'ASP.NET event with exploit text (*', 'w3wp read WinSxS default.aspx (4663)', 'Firewall log: attacker IP'
+$script:OtherCveRules = @('NEM-HTTP-009', 'NEM-HTTP-013')
 function Test-ProbeRow($Row) {
     $c = $Row.Check
-    $Row.EvidenceType -eq 'ExploitationAttempt' -and $c -notlike 'IIS rule NEM-HTTP-009*' -and @($ProbeChecks | Where-Object { $c -like $_ }).Count -gt 0
+    $Row.EvidenceType -eq 'ExploitationAttempt' -and -not @($OtherCveRules | Where-Object { $c -like "IIS rule $_*" }).Count -and @($ProbeChecks | Where-Object { $c -like $_ }).Count -gt 0
 }
 # When the fix was active before the first attempt, these rows go from Medium to Info. Returns how many changed.
 function Set-ProbeRowsInfo($Rows) {
@@ -974,7 +1004,8 @@ function Test-BreakoutSource([byte[]]$Bytes) {
 # Elastic: ASP.NET keeps a <preserve ... virtualPath="..."> record (.compiled) for each page it compiles. In the exploit's
 # record the virtualPath closes the VB directive (a quote, a comma, a line number with an optional type suffix and a
 # bracket) and then breaks the line, so code follows. The quote and the break may be XML-escaped or Unicode look-alikes.
-$script:CompiledBreakoutRx = ' virtualPath="[^"]{0,4096}(&quot;|[\u201C\u201D\uFF02])[ \t]*(,|\uFF0C)[ \t]*[-+]?[0-9]+([sSiIlLdDfFrR%@!#]|&amp;)?[ \t]*(\)|\uFF09)[ \t]*([\u2028\u2029\u0085]|&#x[AD];){1,2}[ \t]*[A-Za-z_#:\[]'
+# The line number can also be a VB hex or octal number (Dalili: ,&HF) in place of ,1)), escaped as &amp;HF in the record.
+$script:CompiledBreakoutRx = ' virtualPath="[^"]{0,4096}(&quot;|[\u201C\u201D\uFF02])[ \t]*(,|\uFF0C)[ \t]*([-+]?[0-9]+|&(amp;)?[HhOoBb][0-9A-Fa-f]+)([sSiIlLdDfFrR%@!#]|&amp;)?[ \t]*(\)|\uFF09)[ \t]*([\u2028\u2029\u0085]|&#x[AD];){1,2}[ \t]*[A-Za-z_#:\[]'
 $script:CompiledApiRx = [ordered]@{
     'HTTP response API'       = 'HttpContext[ \t]*\.[ \t]*Current[ \t]*\.[ \t]*Response\b|Response[ \t]*\.[ \t]*(Write|Headers|AddHeader|End)\b'
     'Environment.MachineName' = 'Environment[ \t]*\.[ \t]*MachineName\b'
@@ -995,7 +1026,7 @@ function Get-CompiledBreakout([string]$Text) {
 $script:AsmFactory = 'FastObjectFactory_app_web_'
 $script:AsmCodeStart = 'end_sub_shared_sub_new_'
 $script:AsmCarrier = 'windows_winsxs_'
-$script:StoredPathBreakRx = '["\u201C\u201D\uFF02][ \t]*[,\uFF0C][ \t]*[-+]?[0-9]+[sSiIlLdDfFrR%@!#&]?[ \t]*[)\uFF09][ \t]*[\u2028\u2029\u0085]{1,2}[ \t]*(#|End[ \t]+Sub|Shared[ \t]+Sub)'
+$script:StoredPathBreakRx = '["\u201C\u201D\uFF02][ \t]*[,\uFF0C][ \t]*([-+]?[0-9]+|&(amp;)?[HhOoBb][0-9A-Fa-f]+)[sSiIlLdDfFrR%@!#&]?[ \t]*[)\uFF09][ \t]*[\u2028\u2029\u0085]{1,2}[ \t]*(#|End[ \t]+Sub|Shared[ \t]+Sub)'
 # What the code does, tested in this order on the code in lower case with every run of other characters as one _.
 # ReversingLabs groups the DLLs the same way; the Sorry delivery is its second YARA rule.
 $script:AsmKindRx = [ordered]@{
@@ -1078,8 +1109,9 @@ function Test-CarrierRead4663($D) { $D['ProcessName'] -match 'w3wp\.exe' -and $D
 $script:CodegenFileRx = '\\Temporary ASP\.NET Files\\.*\\(App_Web_[^\\]+\.dll|[^\\]+\.(vb|cmdline|rsp))$'
 # w3wp.exe or vbc.exe writes generated code (%%4417 WriteData, %%4418 AppendData) into the compile cache.
 function Test-CodegenWrite4663($D) { $D['ProcessName'] -match '\\(w3wp|vbc)\.exe$' -and $D['AccessList'] -match '%%441[78]' -and $D['ObjectName'] -match $CodegenFileRx }
-# reg.exe or PowerShell reads the ASP.NET key registry (%%4416 Query key value, %%4419 Enumerate subkeys); w3wp.exe reading its own keys is normal.
-function Test-AspNetKeyRead4663($D) { $D['ObjectType'] -eq 'Key' -and $D['ProcessName'] -match '\\(reg|powershell|pwsh)\.exe$' -and $D['AccessList'] -match '%%44(16|19)' -and $D['ObjectName'] -match '\\Microsoft\\ASP\.NET\\' }
+# reg.exe or PowerShell reads the ASP.NET key registry (registry codes %%4432 Query key value, %%4435 Enumerate sub-keys;
+# %%4416/%%4419 are the file codes) under HKLM or the pool's own HKU\<SID>; w3wp.exe reading its own keys is normal.
+function Test-AspNetKeyRead4663($D) { $D['ObjectType'] -eq 'Key' -and $D['ProcessName'] -match '\\(reg|powershell|pwsh)\.exe$' -and $D['AccessList'] -match '%%44(32|35)' -and $D['ObjectName'] -match '\\Microsoft\\ASP\.NET\\' }
 # Huntress correlation: a carrier read, then a compiler write in the same logon session within 10 seconds. One pair per read.
 function Find-CarrierThenCompile($Reads, $Writes, [int]$Seconds = 10) {
     foreach ($r in $Reads) {
@@ -1186,7 +1218,8 @@ function Get-IisConfigEventRating($D) {
 # Win32 status 0, and a 206 with Win32 status 998 (ERROR_NOACCESS) from the same client within 30 seconds either way.
 function Get-Iis2BleedRole($Rec) {
     if ([string]$Rec.HttpStatus -eq '206' -and [string]$Rec.Win32Status -eq '998') { return 'Range' }
-    if ([string]$Rec.HttpStatus -eq '404' -and [string]$Rec.Win32Status -eq '0' -and [string]$Rec.UriStem -match '~\d' -and [string]$Rec.HttpMethod -in 'GET', '') { return 'Stage' }
+    # the tilde also percent-encoded (a SigmaHQ rule, OffSeq's test data: /app/web%7E1.*)
+    if ([string]$Rec.HttpStatus -eq '404' -and [string]$Rec.Win32Status -eq '0' -and [string]$Rec.UriStem -match '~\d|%7e\d|%u007e\d' -and [string]$Rec.HttpMethod -in 'GET', '') { return 'Stage' }
 }
 # One row per client (and server) address: how many 206 responses had a short-name 404 within $Seconds.
 function Find-Iis2BleedPairs($Records, [int]$Seconds = 30) {
@@ -1310,7 +1343,8 @@ $CmdRegex = @(
 ) -join '|'
 # Machine-key theft (Field Effect, Rapid7, Huntress): file search, registry, appcmd / aspnet_regiis, in-process reflection,
 # WebConfigurationManager.GetSection("system.web/machineKey") (Huntress)
-$MachineKeyRx = 'AutoGenKey|c:"?machineKey|findstr.{0,400}machineKey|appcmd(\.exe)?["]?\s+list\s+config\s+.{0,400}machineKey|aspnet_regiis(\.exe)?["]?\s+-pdf?\s+.{0,400}machineKey|GetApplicationConfig|ValidationKeyInternal|DecryptionKeyInternal|s_autogenKeys|GetSection\([^)]{0,10}system\.web/machineKey'
+# and MachineKeySection, the class whose internal key fields the stealers read by reflection (Guardz, HoneyLabs)
+$MachineKeyRx = 'AutoGenKey|c:"?machineKey|findstr.{0,400}machineKey|appcmd(\.exe)?["]?\s+list\s+config\s+.{0,400}machineKey|aspnet_regiis(\.exe)?["]?\s+-pdf?\s+.{0,400}machineKey|GetApplicationConfig|ValidationKeyInternal|DecryptionKeyInternal|s_autogenKeys|GetSection\([^)]{0,10}system\.web/machineKey|MachineKeySection'
 # Unicode quotes and line separators used by the exploit, as IIS may log them: decoded, %-encoded, %u-encoded,
 # or replaced by "?" (Field Effect: IIS logs can replace Unicode characters with "?"). The exploit puts them in the URL
 # PATH, so the match is tied to a path token (starts with "/", stops at "?"). The same characters in a query string are
@@ -1319,8 +1353,9 @@ $MachineKeyRx = 'AutoGenKey|c:"?machineKey|findstr.{0,400}machineKey|appcmd(\.ex
 # The same characters as mojibake: their UTF-8 bytes read as Windows-1252, as a log pipeline can leave them (OffSeq).
 $MojibakeQuotes   = @((-join [char[]](0xE2, 0x20AC, 0x153)), (-join [char[]](0xE2, 0x20AC, 0x9D)), (-join [char[]](0xEF, 0xBC, 0x201A)))
 $MojibakeLineSeps = @((-join [char[]](0xE2, 0x20AC, 0xA8)), (-join [char[]](0xE2, 0x20AC, 0xA9)), (-join [char[]](0xC2, 0x2026)))
-# The /:",1) prefix also comes with a VB type suffix on the number (,1S) or ,12L)), as a community IIS-log query shows.
-$QuoteRx = '(?<=\s)/[^\s?]*(?:%e2%80%9[cd]|%ef%bc%82|%e2%80%a[89]|%c2%85|%u(?:201[cd]|ff02|202[89]|0085)|' + ((@($MojibakeQuotes) + @($MojibakeLineSeps) | ForEach-Object { [regex]::Escape($_) }) -join '|') + '|[' + (([char[]](0x201C, 0x201D, 0xFF02, 0x2028, 0x2029, 0x85)) -join '') + '])|\s/:\S{0,3},\d+(?:U?[SIL]|[%&])?\)'
+# The /:",1) prefix also comes with a VB type suffix on the number (,1S) or ,12L)), as a community IIS-log query shows, or
+# with a VB hex or octal number (Dalili: ,%26HF)).
+$QuoteRx = '(?<=\s)/[^\s?]*(?:%e2%80%9[cd]|%ef%bc%82|%e2%80%a[89]|%c2%85|%u(?:201[cd]|ff02|202[89]|0085)|' + ((@($MojibakeQuotes) + @($MojibakeLineSeps) | ForEach-Object { [regex]::Escape($_) }) -join '|') + '|[' + (([char[]](0x201C, 0x201D, 0xFF02, 0x2028, 0x2029, 0x85)) -join '') + '])|\s/:\S{0,3},(?:\d+|(?:&|%26)[HhOoBb][0-9A-Fa-f]+)(?:U?[SIL]|[%&])?\)'
 $CmdRegex = "$CmdRegex|$MachineKeyRx|$IpRegex|$DomainRegex"
 $SelfRx = 'NemesIIS-Hunt|Hunt-NemesIIS'   # this script's own file name; never report it
 # IoC test for command and script text. The tool's own name is taken out first: its name contains "NemesIIS", so the
@@ -1491,10 +1526,64 @@ function Test-SqlShellChild([string]$Parent, [string]$Image) {
 # HoneyLabs, citing a public IOC set: the exploit's traversal makes ASP.NET log Application 1309 with this exception.
 # The text is the English .NET message; a localized .NET shows it translated and is not matched.
 function Test-LeadingDotDotError([string]$Message) { $Message -match 'Cannot use a leading \.\. to exit above the top directory' }
+# NEM-APP-001 (Patzke's lab, SigmaHQ PR #6866; Hayabusa; Seqrite saw compile errors from exploit addresses): ASP.NET wrote
+# event 1309 (an error) or 1310 (a compile error, code 3007) for a request that carried the exploit's code: a curly quote
+# and a comma, or a line separator, next to a VB statement. Matched on the characters, not on English text, so a translated
+# event matches too. Returns the VB statements found, or nothing.
+$script:AppEventBreakRx = '([\u201C\u201D\uFF02]|%E2%80%9[CD]|%EF%BC%82)[ \t]*([,\uFF0C]|%2C)|[\u2028\u2029\u0085]|%E2%80%A[89]'
+$script:AppEventVbRx = '(#|%23)(If|Const|End([ \t]|%20)*(If|ExternalSource)|ExternalSource)(?![A-Za-z])|\bEnd([ \t]|%20)+Sub\b|\bShared([ \t]|%20)+Sub([ \t]|%20)+New\b|HttpContext\.Current\b'
+function Get-AspNetEventMarkers([string]$Message) {
+    if (-not $Message -or $Message -notmatch $AppEventBreakRx) { return }
+    @([regex]::Matches($Message, $AppEventVbRx, 'IgnoreCase') | ForEach-Object { $_.Value } | Select-Object -Unique)
+}
+# The client address of an ASP.NET event: the English "User host address:" line, else the one event value that is an IP
+# address (a translated message has no English label). [ \t]: an empty label must not take the next line's text.
+function Get-AspNetEventClientIp($Evt) {
+    if ([string]$Evt.Message -match 'User host address:[ \t]*(\S+)') { return $Matches[1] }
+    foreach ($p in @($Evt.Properties)) {
+        $v = ([string]$p.Value).Trim(); $a = $null
+        if ($v -match '^\d{1,3}(\.\d{1,3}){3}$' -or ($v -match '^[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*$' -and [ipaddress]::TryParse($v, [ref]$a))) { return $v }
+    }
+}
+# ASP.NET keeps auto-generated machine keys per identity: under AutoGenKeys\<SID> for .NET 4 and .NET 2 (each also in the
+# 32-bit view), and in the identity's own profile (HKU\<SID>\Software\Microsoft\ASP.NET\<version>) when its app pool loads
+# the profile (Dalili, Hayabusa). Returns where keys are and for which identities (or the value names in a profile).
+# Key values are never read. $Roots: the ASP.NET keys under HKLM; $UserHives: the loaded user hives.
+function Get-AutoGenKeyStores([string[]]$Roots, [string[]]$UserHives) {
+    foreach ($v in '4.0.30319.0', '2.0.50727.0') {
+        foreach ($r in $Roots) {
+            $p = "$r\$v\AutoGenKeys"
+            if (Test-Path -LiteralPath $p) { [pscustomobject]@{ Path = $p; Ids = @(Get-ChildItem -LiteralPath $p -ErrorAction SilentlyContinue | ForEach-Object { $_.PSChildName }) } }
+        }
+        foreach ($h in $UserHives) {
+            $p = "$h\Software\Microsoft\ASP.NET\$v"
+            $names = @((Get-Item -LiteralPath $p -ErrorAction SilentlyContinue).Property | Where-Object { $_ -like 'AutoGenKey*' })
+            if ($names.Count) { [pscustomobject]@{ Path = $p; Ids = $names } }
+        }
+    }
+}
+# NEM-LOAD-001 (ThreatLocker; Patzke's lab, SigmaHQ PR #6866): w3wp.exe loaded wshom.ocx, the WScript.Shell library that
+# exploit pages use to run commands. Old applications use it too; with classic ASP installed that is more likely: Low.
+function Get-WshomLoadRating([string]$Image, [bool]$ClassicAsp) {
+    if ($Image -notmatch '\\w3wp\.exe$') { return }
+    [pscustomobject]@{ Severity = 'Medium'; Confidence = $(if ($ClassicAsp) { 'Low' } else { 'Moderate' }) }
+}
+# One finding per event ID. $Rows: Id, Time, Ip and Markers of each event that carried exploit text.
+function Add-AspNetExploitEventFindings($Rows) {
+    foreach ($g in @($Rows | Group-Object Id)) {
+        $ev = @($g.Group | Sort-Object Time)
+        $ips = @($ev | ForEach-Object { $_.Ip } | Where-Object { $_ } | Select-Object -Unique)
+        $listed = @($ips | Where-Object { $_ -match "^$IpRegex$" })
+        $what = if ($g.Name -eq '1310') { 'ASP.NET could not compile a page for a request that carried exploit code: the request reached the page compiler, and this compile failed.' }
+                else { 'ASP.NET stopped a request that carried exploit code with an error.' }
+        Add-Finding "ASP.NET event with exploit text ($($g.Name))" 'Medium' "$($ev.Count) event(s), $($ev[0].Time) to $($ev[-1].Time), from $(if ($ips.Count) { ($ips | Select-Object -First 10) -join ', ' } else { 'unknown' })$(if ($listed.Count) { " (listed: $($listed -join ', '))" }), with $((@($ev | ForEach-Object { $_.Markers }) | Select-Object -Unique | Select-Object -First 5) -join ', '). $what A successful exploit left no Application event in a public lab test (Patzke, SigmaHQ), so no such event does not show that nothing ran." -EvidenceType ExploitationAttempt -Confidence Moderate -RuleId 'NEM-APP-001' -Extra @{ SourceIP = ($ips -join ',') }
+    }
+}
 function Test-SqlRiskyOption([string]$Text) {
     $Text -match "'(xp_cmdshell|Ole Automation Procedures|clr enabled|external scripts enabled)'\s+changed from 0 to 1"
 }
-# File names dropped in Temp folders (section 4). n<12 hex>.txt: write-probe leftovers in the 360 cases. nwt.exe,
+# File names dropped in Temp folders (section 4). o_<4 to 6>.txt: command output (Guardz saw 4 to 6 characters, the SigmaHQ
+# test data 6). n<12 hex>.txt: write-probe leftovers in the 360 cases. nwt.exe,
 # tdup_trace.log and .X<6 hex>-u: the TdAgent backdoor (Arctic Wolf). nemesis_url-main_<PID>.txt: the Sorry loader's staging
 # record (Huntress). <name>.exe_<n>.b64: a payload sent in Base64 chunks (Symantec: cve.exe, GodPotato.exe; Field Effect:
 # svchost.exe). lib_<random>.b64: the second Field Effect web-shell drop. nms<digits or hex>.txt: command output
@@ -1504,7 +1593,7 @@ function Test-SqlRiskyOption([string]$Text) {
 # program runs from Temp under these names, nor fontdrvhost.exe, a name of the iis2shell backdoor (Datadog, Fortgale).
 # zoom.exe and WINMM.dll in Windows\Temp\W<digits>: a genuine Zoom program that loads the attacker's WINMM.dll (Field
 # Effect, N-able; N-able: detect it by its folder, not by its hash).
-$TempNameRegex = '^(o_[A-Za-z0-9]{6}\.txt|KB\d+\.tmp|s\.b64|p\.ps1|svc\.exe|svchost\.exe|gp\.exe|iis2\.exe|nm-helper\.exe|winsvc\.exe|cve\.exe|nw\.exe|install\.ps1|zz_probe\.txt|nmx_[0-9a-fA-F]{8}\.txt|nem_[0-9a-fA-F]{8}\.txt|n[0-9a-fA-F]{12}\.txt|nem_probe\.txt|nn\.txt|nms[0-9a-fA-F]{4,}\.txt|client_console\.exe|Chrome-\d+\.exe|PotatoRun\.exe(\.b64)?|WebGrease\.Ext\.dll|hdbnljaf.*|o|e|WINMM\.dll|zoom\.exe|config_oegzvp\.tmp|avkiller.*\.zip|a\.zip|b\.bat|b\.dat|netsrv\.exe|netsvc\.exe|m15\.dll|install-1\.bat|nemesis_part_\d+\.txt|nemesis_collect\.ps1|ps_7194d050\.dat|nwt\.exe|tdup_trace\.log|\.X[0-9a-fA-F]{6}-u|nemesis_url-main_\d+\.txt|(cve|GodPotato|svchost)\.exe_\d+\.b64|lib_[A-Za-z0-9]+\.b64|kh_[oe]f[0-9A-Za-z]+|iis\.exe|iisadmin\.exe(\.exe)?|sihosts\.exe|dllhost\.exe|fontdrvhost\.exe)$'
+$TempNameRegex = '^(o_[A-Za-z0-9]{4,6}\.txt|KB\d+\.tmp|s\.b64|p\.ps1|svc\.exe|svchost\.exe|gp\.exe|iis2\.exe|nm-helper\.exe|winsvc\.exe|cve\.exe|nw\.exe|install\.ps1|zz_probe\.txt|nmx_[0-9a-fA-F]{8}\.txt|nem_[0-9a-fA-F]{8}\.txt|n[0-9a-fA-F]{12}\.txt|nem_probe\.txt|nn\.txt|nms[0-9a-fA-F]{4,}\.txt|client_console\.exe|Chrome-\d+\.exe|PotatoRun\.exe(\.b64)?|WebGrease\.Ext\.dll|hdbnljaf.*|o|e|WINMM\.dll|zoom\.exe|config_oegzvp\.tmp|avkiller.*\.zip|a\.zip|b\.bat|b\.dat|netsrv\.exe|netsvc\.exe|m15\.dll|install-1\.bat|nemesis_part_\d+\.txt|nemesis_collect\.ps1|ps_7194d050\.dat|nwt\.exe|tdup_trace\.log|\.X[0-9a-fA-F]{6}-u|nemesis_url-main_\d+\.txt|(cve|GodPotato|svchost)\.exe_\d+\.b64|lib_[A-Za-z0-9]+\.b64|kh_[oe]f[0-9A-Za-z]+|iis\.exe|iisadmin\.exe(\.exe)?|sihosts\.exe|dllhost\.exe|fontdrvhost\.exe)$'
 # HarfangLab, HoneyLabs: command output written to the web root as nms<digits or hex>.txt, so it can be downloaded.
 $WebOutputNameRx = '^nms[0-9a-f]{4,}\.txt$'
 # Temp file names that one source reported and that are short or plain, so Medium: SOCRadar's global campaign (cs_sync.exe
@@ -1523,11 +1612,12 @@ $WebOutputNameRx = '^nms[0-9a-f]{4,}\.txt$'
 # nem-rat-bundle-<32 hex>.enc, mshlpda32.dll, MicrosoftUpdateDaemon.exe, sv<4 hex>.exe, and command output in
 # nms<6 characters>.txt and o<8 hex> (errors: o<8 hex>e). Lupovis: the IIS2Bleed operator's mk.exe, mk.bat and
 # mimikatz.exe.b64, ch.exe (chisel) and ar.ps1; the Japan operator's SvcTelemetry.exe and .dll beacons. Threatray:
-# PhotoFrame.scr and wscript-host.cmd, which start DSHBackdoor again.
+# PhotoFrame.scr and wscript-host.cmd, which start DSHBackdoor again. Guardz: nemes_ews, the output of the Exchange page
+# drop. Cynet: svchost2.exe (a v8agent copy) and ncl.b64. watchTowr: poc_nemesiis_rce.txt, written by a public PoC.
 $TempNameMediumRx = '^(cs_sync\.exe|zcs\.exe|recon2\.bat|zcj_(sam|sys)\.hiv|deliver\.out|srv\.bin|ps64\.exe|up2\.ps1|cred[1-6]\.ps1|collect2\.ps1|recon\.ps1(\.b64)?|l4\.(status|lock)|miner\.(version|log)|CSFalconService\.exe|n\d{7,8}\.txt|conhoz\.exe|upsupx3\.exe|cap\.run-[0-9a-f]+\.ps1|datacheck\.js|mcbuilder\.exe|mrmcorer\.dll|i\.bat|(biont|hwa)_status\.log|dll\.exe|' +
     'machinekey-[\w.-]+\.(ps1|bin)|machinekeys\.json|get-machinekey\.exe|york-potato\.bin|SigmaPotato\.bin|deadpotato\.bin|GoEfsPotato-admin\.exe|PrintNotifyCustom\.cs|[\w.-]+-stage\.(ok|err)|' +
     'rdweb-clean-observe-[0-9a-f]{12}-\d+\.txt|nem-rat-bundle-[0-9a-f]{32}\.enc|mshlpda32\.dll|MicrosoftUpdateDaemon\.exe|sv[0-9a-f]{4}\.exe|nms[0-9a-z]{6}\.txt|o[0-9a-f]{8}e?|' +
-    'mk\.(exe|bat)|mimikatz\.exe\.b64|ch\.exe|ar\.ps1|SvcTelemetry\.(exe|dll)|PhotoFrame\.scr|wscript-host\.cmd)$'
+    'mk\.(exe|bat)|mimikatz\.exe\.b64|ch\.exe|ar\.ps1|SvcTelemetry\.(exe|dll)|PhotoFrame\.scr|wscript-host\.cmd|nemes_ews|svchost2\.exe|ncl\.b64|poc_nemesiis_rce\.txt)$'
 # Web shell names, for files in web roots and requests in the IIS log: w<8 hex> (Field Effect), _vti_<6 hex> (Huntress, in
 # aspnet_client / system_web / Config / App_Start), svc_<6> (Kaseya), settings_prod_* (Elastic), nxw3b (Cynet),
 # inject_memshell (Kaseya), win_upd (Sophos telemetry), resp1a2b3 and nms_k7p (Arctic Wolf: ASPX files exploit payloads
@@ -1536,9 +1626,10 @@ $WebShellNames = 'w[0-9a-f]{8}|_vti_[0-9a-f]{6}|svc_[0-9a-z]{6}|settings_prod_[\
 $WebShellNameRx = "^($WebShellNames)\.aspx$"   # used with -match: case does not matter
 # Generic patterns (w<8 hex>, svc_<6>, settings_prod_*, win_upd) also fit ordinary pages (svc_status.aspx): High only when
 # the file holds shell code too, else Medium. The other names are specific to the reports and stay High. $null: no match.
-# $New is accepted but not used: a new page is normal on a server that gets deployments.
+# $New is accepted but not used: a new page is normal on a server that gets deployments. Shell code includes
+# MachineKeySection: a page that reads the machine keys (Guardz: GetMachineKey.aspx on Exchange).
 $GenericShellNameRx = '^(w[0-9a-f]{8}|svc_[0-9a-z]{6}|settings_prod_[\w.-]+|win_upd)\.aspx$'
-$ShellCodeRx = 'ProcessStartInfo|Process\.Start|FromBase64String|Request\[\s*"p"\s*\]|Request\.(Form|QueryString)\[\s*"p"'
+$ShellCodeRx = 'ProcessStartInfo|Process\.Start|FromBase64String|Request\[\s*"p"\s*\]|Request\.(Form|QueryString)\[\s*"p"|MachineKeySection'
 function Get-ShellNameSeverity([string]$Name, [bool]$New, [bool]$ShellCode) {
     if ($Name -notmatch $WebShellNameRx) { return $null }
     if ($Name -match $GenericShellNameRx -and -not $ShellCode) { 'Medium' } else { 'High' }
@@ -1553,8 +1644,9 @@ $ReportedShellNameRx = "^($ReportedShellNames)$"
 # Web-root file names one vendor reported that are too plain for the request patterns, so files only and Medium, and only
 # when the file is new: iisstart.aspx and cache.aspx (SentinelOne; the deploy script keeps the page it replaces as
 # <name>.bak-nm), NMSPLANT<random>.txt (Lupovis, the Japan operator's write check) and s_sam.txt, s_sec.txt and s_sys.txt
-# (Lupovis: saved hives; a file that really is a hive is rated as one).
-$script:WebFileNameMediumRx = '^(iisstart\.aspx|cache\.aspx|[\w.-]+\.bak-nm|NMSPLANT[\w-]+\.txt|s_(sam|sec|sys)\.txt)$'
+# (Lupovis: saved hives; a file that really is a hive is rated as one). Guardz: GetMachineKey.aspx and aspnet_owa_auth.aspx,
+# written to Exchange's FrontEnd\HttpProxy\owa\auth. HoneyLabs: w.tmp, the write test before WRITE_OK.
+$script:WebFileNameMediumRx = '^(iisstart\.aspx|cache\.aspx|[\w.-]+\.bak-nm|NMSPLANT[\w-]+\.txt|s_(sam|sec|sys)\.txt|GetMachineKey\.aspx|aspnet_owa_auth\.aspx|w\.tmp)$'
 # A community post on r/threatintel: a web shell saved as defauIt.aspx, a capital I in place of the l, to pass for
 # default.aspx. Case matters here (-cmatch, -creplace): a real Default.aspx has no capital I.
 function Test-LookalikePageName([string]$Name) { $Name -cmatch 'I' -and ($Name -creplace 'I', 'l') -eq 'default.aspx' }
@@ -1656,6 +1748,11 @@ function Test-FakeEdgeTask([string]$Name, [string]$Action) {
 }
 # SOCRadar: services named zc and 14 or more digits, made by Impacket-style remote execution in the global campaign.
 function Test-OperatorServiceName([string]$Name) { $Name -match '^zc\d{14,}$' }
+# NEM-PERSIST-002, the MyDaemon miner (ThreatLocker; OffSec saw the same service): XMRig as the service MyDaemon, and
+# watchdog.cmd, which restarts it, from the user Run key, a MyDaemon-Agent.lnk shortcut in the Startup folders and a task
+# described "Background agent.". The task name is not published, so the task counts only with both description and action.
+$script:MyDaemonStartRx = '(^|[\\"\s])watchdog\.cmd(?![\w.])'
+function Test-MyDaemonTask([string]$Description, [string]$Action) { $Description -eq 'Background agent.' -and $Action -match $MyDaemonStartRx }
 # Files and folders with a random part in the name, matched on the full path (section 4). Sorry ransomware (Huntress, Unit
 # 42): the DeviceHealth_<10 hex> work folder (payload.dat, project.xml, task.xml) and DeviceHealth_marker_<10 hex>.txt in
 # ProgramData, and the loader's SystemTemp\nemesis_url folder; Windows\Temp\H_<6 hex> (Unit 42 only: Medium). c2py
@@ -1668,6 +1765,8 @@ function Test-OperatorServiceName([string]$Name) { $Name -match '^zc\d{14,}$' }
 # loads), a renamed chisel, the wl.exe drop, a WUHealth script and clever.exe. Lupovis: the IIS2Bleed operator's
 # mimikatz output and scripts in ProgramData (a.log is left out: too plain). ReliaQuest: the folder of a miner-management
 # agent installed in a December 10 wave (Datadog names the same MinerMonitor agent; the folder is ReliaQuest's only).
+# Field Effect and HoneyLabs: exploit commands that download win.exe into the Temp folder of the web server's account and
+# start it. A plain name, and neither vendor saw it run on a server, so Medium; only directly in a Temp folder.
 $script:DropPathRules = @(
     @{ Rx = '\\ProgramData\\DeviceHealth_(marker_)?[0-9a-f]{10}(\.txt)?(\\|$)'; Sev = 'High'; Note = 'Sorry ransomware staging (Huntress, Unit 42)' }
     @{ Rx = '\\SystemTemp\\nemesis_url(\\|$)'; Sev = 'High'; Note = 'Sorry ransomware loader staging (Unit 42)' }
@@ -1684,6 +1783,7 @@ $script:DropPathRules = @(
     @{ Rx = '\\ProgramData\\(psl\.exe|libpsl-5\.dll|ag834_chisel\.exe|clever\.exe|w\\(wl\.exe|pc_stage\.log)|Microsoft\\Windows\\Caches\\WUHealth\\layera\.ps1)$'; Sev = 'Medium'; Note = 'attacker tool location (SentinelOne)' }
     @{ Rx = '\\ProgramData\\(mk\.stdout|a\.bat|a\.b64)$'; Sev = 'Medium'; Note = 'credential dump output or script of the IIS2Bleed operator (Lupovis)' }
     @{ Rx = '\\ProgramData\\MinerMonitor(\\|$)'; Sev = 'Medium'; Note = 'miner-management agent folder (ReliaQuest)' }
+    @{ Rx = '\\(Windows\\(Temp|SystemTemp)|AppData\\Local\\Temp)\\win\.exe$'; Sev = 'Medium'; Note = 'name of a payload that exploit commands download from 160.119.71.127 into the Temp folder and start (Field Effect, HoneyLabs; neither saw it run on a server). Check the file''s hash and when it was written' }
 )
 function Get-DropArtifact([string]$Path) { foreach ($r in $DropPathRules) { if ($Path -match $r.Rx) { return $r } } }
 
@@ -1706,8 +1806,18 @@ $CmdRegex = "$CmdRegex|$ArtexMarkerRx|$RatMarkerRx"
 # PowerShell script (Field Effect, quoting Blackpoint Cyber; the High ARTEX markers stay above); NEMB1 (the magic of the
 # encrypted RAT bundle), MASSDEPLOY2 (the shell deploy script),
 # c2.ashx?op=getbuild (the web shell C2) and Temporary_Listen_Addresses (an HttpListener on port 80 that needs no admin URL
-# reservation) (SentinelOne); NMSRV12 (Lupovis: the first line the Japan operator's beacon sends).
-$script:SingleVendorCmdRx = '(?<![\w-])artex-avk-|\bNEMB1\b|\bMASSDEPLOY2\b|\bNMSRV12\b|c2\.ashx\?op=getbuild|Temporary_Listen_Addresses'# Threatray: DSHBackdoor keeps its settings in Software\Microsoft\Windows\CurrentVersion\AppID\Config (Windows keeps AppIDs
+# reservation) (SentinelOne); NMSRV12 (Lupovis: the first line the Japan operator's beacon sends). Two steps, also one vendor
+# each: reg query of the ASP.NET key, which holds the auto-generated machine keys (Huntress, in a SigmaHQ rule), and the
+# miner's start line daemon.exe --config config.json (ThreatLocker: watchdog.cmd keeps it running).
+$script:SingleVendorCmdRx = '(?<![\w-])artex-avk-|\bNEMB1\b|\bMASSDEPLOY2\b|\bNMSRV12\b|c2\.ashx\?op=getbuild|Temporary_Listen_Addresses|' +
+    '\breg(\.exe)?"?\s+query\s+"?[^"|&]*?\\Microsoft\\ASP\.NET(?![\w.])|\bdaemon\.exe"?\s+--config\s+"?config\.json\b'
+# NEM-CMD-002: words an exploit's first commands print or write to check that they ran. Plain words, so only in a command
+# the web server process started: WRITE_OK after a write test in the web root (HoneyLabs, Guardz), nemes_ews (Guardz), the
+# ZCANARY canary file (Cynet) and a dnslog.cn lookup (Guardz). Microsoft's hunting query adds HELLO_, MARKER_ and echo "===
+# printed before a download, so those count only next to a URL.
+$script:WebChildMarkerRx = '\bWRITE_OK\b|\bnemes_ews\b|\bZCANARY\b|\bdnslog\.cn\b'
+$script:WebChildReconRx = '\bHELLO_|\bMARKER_|\becho\s+"?==='
+# Threatray: DSHBackdoor keeps its settings in Software\Microsoft\Windows\CurrentVersion\AppID\Config (Windows keeps AppIDs
 # under Software\Classes\AppID, not there) and starts again as the PhotoFrame.scr screen saver or the wscript-host.cmd
 # logon script (UserInitMprLogonScript). One vendor: Medium; another logon script is only shown (Info).
 $script:DshConfigKey = 'Software\Microsoft\Windows\CurrentVersion\AppID\Config'
@@ -1762,7 +1872,12 @@ function Get-CommandRuleMatch([string]$Text, [bool]$FromWebProcess) {
         return New-RuleMatch 'NEM-AD-001' 'Domain discovery with a section label (Field Effect update 9)' 'Medium' $(if ($FromWebProcess) { 'Moderate' } else { 'Low' }) @("~~$($labels[0])~~")
     }
     $one = @([regex]::Matches($Text, $SingleVendorCmdRx, 'IgnoreCase') | ForEach-Object { $_.Value.ToLowerInvariant() } | Select-Object -Unique)
-    if ($one.Count) { return New-RuleMatch 'NEM-CMD-001' 'Attacker tool marker from one vendor (SentinelOne, Lupovis, Field Effect)' 'Medium' $(if ($FromWebProcess) { 'Moderate' } else { 'Low' }) $one }
+    if ($one.Count) { return New-RuleMatch 'NEM-CMD-001' 'Attacker tool marker from one vendor (SentinelOne, Lupovis, Field Effect, Huntress, ThreatLocker)' 'Medium' $(if ($FromWebProcess) { 'Moderate' } else { 'Low' }) $one }
+    if (-not $FromWebProcess) { return }
+    $check = @([regex]::Matches($Text, $WebChildMarkerRx, 'IgnoreCase') | ForEach-Object { $_.Value.ToLowerInvariant() })
+    if ($Text -match 'https?://') { $check += @([regex]::Matches($Text, $WebChildReconRx, 'IgnoreCase') | ForEach-Object { $_.Value.ToLowerInvariant() }) }
+    $check = @($check | Select-Object -Unique)
+    if ($check.Count) { return New-RuleMatch 'NEM-CMD-002' 'Exploit check marker in a command the web server started (HoneyLabs, Guardz, Cynet, Microsoft)' 'Medium' 'Moderate' $check }
 }
 function Get-HigherSeverity([string]$A, [string]$B) { 'High', 'Medium', 'Info' | Where-Object { $_ -in $A, $B } | Select-Object -First 1 }
 # A command can match a host rule and the generic check ($Base) at once. The rule names the row only when it is at least as
@@ -1810,7 +1925,8 @@ function Get-ShAspxRating([bool]$Recent, [bool]$OfficeWebApps, [bool]$SrvSeen) {
 # its severity with Moderate confidence. A match only on a public file-sharing service is Medium / Low.
 $SharedServiceDomains = @('filebin.net', 'files.catbox.moe')
 # Scanner IPs on shared or dynamic infrastructure (cloud, hosting, mobile carrier), from 360, HoneyLabs, Field Effect, watchTowr,
-# Defensium, Firestorm Cyber, Lupovis and OffSec (OffSec: 82.223.0.171 is very probably a compromised server used as a relay):
+# Defensium, Firestorm Cyber, Lupovis, OffSec, Seqrite and Sophos (OffSec: 82.223.0.171 is very probably a compromised server used
+# as a relay):
 # the catalogue marks them Low with an expiry date. Alone they are Medium / Low like a file-sharing service. A test keeps
 # this list equal to the catalogue.
 $SharedInfraIPs = @(
@@ -1838,11 +1954,13 @@ $SharedInfraIPs = @(
     '42.200.172.254','172.86.84.235',
     '34.83.119.24','165.227.132.173','75.127.14.90','38.128.66.113','134.199.166.178','143.110.211.245',
     '157.245.157.254','167.71.161.77','206.189.114.17','206.189.171.8','142.93.140.92','134.209.197.145',
-    '159.223.230.140','68.183.14.177','159.65.206.19','206.189.11.113','112.114.33.134','85.11.167.176',
+    '159.223.230.140','68.183.14.177','159.65.206.19','206.189.11.113','112.114.33.134',
     '106.36.197.238','180.110.204.100','185.53.143.134','74.255.67.50','122.51.176.219','1.15.245.10',
     '89.117.57.244','101.227.51.23','108.181.156.209','109.176.207.25','1.95.6.5','161.97.109.91',
     '156.38.30.38','178.91.94.146','177.69.31.179','82.223.0.171','101.43.48.195','188.166.101.170',
-    '142.93.230.41','54.255.159.66','176.123.6.128','159.122.90.5','134.209.65.117'
+    '142.93.230.41','54.255.159.66','176.123.6.128','159.122.90.5','134.209.65.117',
+    '103.47.145.180','185.78.164.20','85.215.224.221','167.71.12.187','134.209.86.66','146.190.29.220',
+    '188.166.43.83','159.223.237.18','141.98.11.215','199.247.21.239','51.158.203.95','165.227.148.134'
 )
 function Get-NetIocRating([string]$Text) {
     $specific = $false
@@ -2277,8 +2395,8 @@ function Get-UrlFeatures([string]$Stem, [string]$Query) {
         # %uXXXX is left as is by the decoder, so it is matched in the encoded steps; mojibake in the decoded text.
         HasUnicodeQuote      = $decBoth.Contains($uQuoteL) -or $decBoth.Contains($uQuoteR) -or $decBoth.Contains($uFull) -or ($allLower -match '%u(?:201[cd]|ff02)') -or @($MojibakeQuotes | Where-Object { $decBoth.Contains($_) }).Count -gt 0
         HasUnicodeLineSep    = $decBoth.Contains($uLine) -or $decBoth.Contains($uPara) -or $decBoth.Contains($uNel) -or ($allLower -match '%u(?:202[89]|0085)') -or @($MojibakeLineSeps | Where-Object { $decBoth.Contains($_) }).Count -gt 0
-        HasTraversal         = ($decBoth -match '\.\.[ \t]*[\\/]')   # ..%20/ too (a GitHub PoC, HoneyLabs)
-        HasRepeatedTraversal = ([regex]::Matches($decBoth, '\.\.[ \t]*[\\/]').Count -ge 2)
+        HasTraversal         = ($decBoth -match '\.\.[ \t+]*[\\/]')   # ..%20/ too (a GitHub PoC, HoneyLabs), and ..+/ as IIS logs it
+        HasRepeatedTraversal = ([regex]::Matches($decBoth, '\.\.[ \t+]*[\\/]').Count -ge 2)
         HasCookieless        = ($Stem -match '\([A-Za-z]\(')
         HasRepeatedSep       = ($allLower -match '(?:[\\/]|%2f|%5c){4,}')
     }
@@ -2310,6 +2428,11 @@ $script:ScannerUaRx = '\bnemesii?s-|sploitus\.agency|\biis-scan/'
 # server; from anywhere else, or through a proxy, the request is only a user agent that anyone can send.
 $script:GuardUaRx = 'nemesiis-local-guard'
 $script:LoopbackRx = '^(127\.|::1$|::ffff:127\.)'
+# NEM-HTTP-013, CVE-2026-105519 (Microsoft's hunting query; Dalili's lab on Server 2022): a ".." segment right before the
+# query mark and another right after it. Browsers and curl remove dot segments, so a client built this request by hand.
+$script:DotQueryDotRx = '[\\/]\.\.\?[\\/]\.\.'
+# IIS logs a space in the path as "+" (Patzke's lab, a SigmaHQ comment).
+$script:SharedSubNewRx = 'shared[\s+]+sub[\s+]+new|\bsub[\s+]+new\b'
 
 $script:NemRules = @(
     @{ Id = 'NEM-HTTP-001'; Title = 'VB.NET compilation injection'; Severity = 'Medium'; EvidenceType = 'ExploitationAttempt'; Confidence = 'Moderate'
@@ -2317,9 +2440,10 @@ $script:NemRules = @(
            param($c)
            $f = $c.Features; $d = $f.DecodedLower; $ind = @()
            if (Test-RxTimed $d '#if\b|#const\b|#externalsource')                          { $ind += 'vb-conditional-compile' }
-           if (Test-RxTimed $d 'shared\s+sub\s+new|\bsub\s+new\b')                          { $ind += 'shared-sub-new' }
+           if (Test-RxTimed $d $SharedSubNewRx)                                             { $ind += 'shared-sub-new' }
            if ($f.HasUnicodeLineSep -or $f.HasUnicodeQuote)                                 { $ind += 'unicode-control' }
-           if (Test-RxTimed $d 'winsxs|temporary asp\.net files|app_code|/default\.aspx|/logon\.aspx') { $ind += 'aspnet-compile-path' }
+           # popout.aspx: Exchange OWA as the target (HoneyLabs)
+           if (Test-RxTimed $d 'winsxs|temporary asp\.net files|app_code|/default\.aspx|/logon\.aspx|/popout\.aspx') { $ind += 'aspnet-compile-path' }
            if ($f.HasTraversal -or $f.HasCookieless -or $f.DoubleEncoded)                   { $ind += 'evasion-structure' }
            $anchored = ($ind -contains 'vb-conditional-compile') -or ($ind -contains 'shared-sub-new')
            if ($anchored -and $ind.Count -ge 2) { $ind } else { @() }
@@ -2402,6 +2526,16 @@ $script:NemRules = @(
            $self = $ip -and (($ip -match $LoopbackRx) -or ($r.PSObject.Properties['ServerIp'] -and $ip -eq [string]$r.ServerIp))
            if ($self -and (Test-RxTimed ([string]$r.UserAgent) $GuardUaRx)) { @('guard-user-agent', 'sent-from-the-server') } else { @() }
        } }
+    @{ Id = 'NEM-HTTP-013'; Title = 'CVE-2026-105519 request shape (Microsoft, Dalili): check the Windows patch row in section 1'; Severity = 'Medium'; EvidenceType = 'ExploitationAttempt'; Confidence = 'Moderate'
+       Test = {
+           param($c)
+           $d = $c.Features.DecodedLower
+           if (-not (Test-RxTimed $d $DotQueryDotRx)) { return @() }
+           $ind = @('dot-segments-around-query')
+           if ($d.Contains('webresource.axd')) { $ind += 'webresource-axd' }
+           if (Test-RxTimed $d '\([a-z]\(') { $ind += 'cookieless' }
+           $ind
+       } }
 )
 
 # Run every rule over one normalized request record; emit a match object per rule that fires.
@@ -2444,7 +2578,7 @@ $script:LogPatterns = [ordered]@{
     'Exploit probe path (Lupovis)'       = @{ Sev = 'Medium'; Rx = '/nms_(probe|scheme)_\d{5,6}\.aspx|(?<=\s)/(\s|\?)nms\d{4}(?=\s)|/NMSPLANT[\w-]+\.txt' }
     'VB source in the URL'               = @{ Sev = 'Medium'; Rx = 'Shared(\+|%20|\s)Sub(\+|%20|\s)New|HttpContext\.Current|__ctrl\b|AppContextSwitches|_useLegacyPathHandling|CSharpCodeProvider|CompileAssemblyFromSource' }
     'VB conditional compile in the URL' = @{ Sev = 'Medium'; Rx = '(#|%23)(If|Const|End(\+|%20|\s)?(If|ExternalSource)|ExternalSource)(?![a-z])' }
-    'Command output read-back o_xxxxxx.txt' = @{ Sev = 'Medium'; Rx = '/o_[a-z0-9]{6}\.txt' }
+    'Command output read-back o_xxxxxx.txt' = @{ Sev = 'Medium'; Rx = '/o_[a-z0-9]{4,6}\.txt' }   # 4 to 6 characters (Guardz)
     'Command output read-back nms<hex>.txt' = @{ Sev = 'Medium'; Rx = '/nms[0-9a-f]{4,}\.txt' }   # HarfangLab, HoneyLabs
     # NCSC-FI: a plain quote or a full-width comma %u-encoded in the URL path
     '%u-encoded quote or comma in the URL path (NCSC-FI)' = @{ Sev = 'Medium'; Rx = '(?<=\s)/[^\s?]*%u(0022|ff0c)' }
@@ -2584,7 +2718,8 @@ function Invoke-IisLogScan {
             # (d) behavioural rules: always evaluated. A rule that fires a lot (scanner noise) must not switch off the others.
             foreach ($m in Invoke-NemRules $ruleRec) {
                 $hitPat.Add($m.RuleId); $hitRule.Add($m.RuleId); $hitSev.Add($m.Severity); $hitType.Add($m.EvidenceType)
-                if ($m.Severity -ne 'Info' -and $m.EvidenceType -eq 'ExploitationAttempt' -and -not $script:ExcludedRules.ContainsKey($m.RuleId)) { $attempt = $true }
+                # a try at another CVE is not a NemesIIS attempt: the outcome check compares the attempts with the .NET fix
+                if ($m.Severity -ne 'Info' -and $m.EvidenceType -eq 'ExploitationAttempt' -and $m.RuleId -notin $OtherCveRules -and -not $script:ExcludedRules.ContainsKey($m.RuleId)) { $attempt = $true }
                 $ruleHits[$m.RuleId] = 1 + [int]$ruleHits[$m.RuleId]; $ruleMeta[$m.RuleId] = $m
                 if ($ruleHits[$m.RuleId] -gt $MaxRuleFindings) { continue }   # counted, reported as one summary line below
                 $snip = $stem; if ($query) { $snip += '?' + $query }
@@ -2768,11 +2903,13 @@ function Get-LogState([string]$LogName, [int[]]$Ids) {
 }
 
 # Safe Get-WinEvent: never passes a null StartTime, never throws on "no events" / missing log.
+# $Data: event fields that must equal one of the given values (the event log compares them without regard to case).
 function Get-Evt {
-    param([string]$LogName, [int[]]$Id, [datetime]$EndTime)
+    param([string]$LogName, [int[]]$Id, [datetime]$EndTime, [hashtable]$Data)
     $filter = @{ LogName = $LogName; StartTime = $Since }
     if ($Id) { $filter['Id'] = $Id }
     if ($EndTime) { $filter['EndTime'] = $EndTime }
+    if ($Data) { foreach ($k in $Data.Keys) { $filter[$k] = $Data[$k] } }
     try { Get-WinEvent -FilterHashtable $filter -ErrorAction Stop }
     catch {
         $m = $_.Exception.Message
@@ -2905,6 +3042,7 @@ foreach ($s in Get-CimInstance Win32_Service -ErrorAction SilentlyContinue) {
         Add-Finding 'Suspicious service' 'High' "$($s.Name) [$($s.State)/$($s.StartMode) as $($s.StartName)]: $pn"
     }
     if (Test-OperatorServiceName $s.Name) { Add-Finding 'Service name of a NemesIIS operator (SOCRadar)' 'Medium' "$($s.Name) [$($s.State)/$($s.StartMode)]: $pn" }
+    if ($s.Name -eq 'MyDaemon') { Add-Finding 'MyDaemon miner service' 'Medium' "$($s.Name) [$($s.State)/$($s.StartMode) as $($s.StartName)]: $pn. ThreatLocker and OffSec: exploit commands install the XMRig miner as a service of this name." -EvidenceType Persistence -Confidence Moderate -RuleId 'NEM-PERSIST-002' }
     $exe = Get-ExePath $pn
     if ($exe -and (Test-Path -LiteralPath $exe -PathType Leaf)) {
         $sig = Get-AuthenticodeSignature -LiteralPath $exe -ErrorAction SilentlyContinue
@@ -2927,6 +3065,8 @@ foreach ($t in Get-ScheduledTask -ErrorAction SilentlyContinue) {
         Add-Finding 'Scheduled task (IoC name)' $taskSev "$($t.TaskPath)$($t.TaskName) [$($t.State)]: $acts"
     } elseif (Test-FakeEdgeTask $t.TaskName $acts) {
         Add-Finding 'Edge update task starts another program' 'Medium' "$($t.TaskPath)$($t.TaskName) [$($t.State)]: $acts. The real task starts MicrosoftEdgeUpdate.exe in Microsoft\EdgeUpdate."
+    } elseif (Test-MyDaemonTask $t.Description $acts) {
+        Add-Finding 'MyDaemon miner task' 'Medium' "$($t.TaskPath)$($t.TaskName) [$($t.State)]: $acts. ThreatLocker: the miner's task, described 'Background agent.', runs watchdog.cmd." -EvidenceType Persistence -Confidence Moderate -RuleId 'NEM-PERSIST-002'
     } elseif ($acts -and ($acts -match $SuspPath -or (Test-CmdIoc $acts))) {
         Add-Finding 'Suspicious scheduled task' 'Medium' "$($t.TaskPath)$($t.TaskName) [$($t.State)]: $acts"
     }
@@ -2963,6 +3103,7 @@ foreach ($k in $runKeys) {
         if ($p.Name -in $RunKeyIocNames) { Add-Finding 'Run key (IoC name)' 'High' "$k : $($p.Name) = $v" -Confidence Moderate -RuleId 'NEM-PERSIST-001' }
         elseif (Get-FakeSystemExe $v) { Add-Finding 'Run key starts a fake Windows program' 'High' "$k : $($p.Name) = $v" -Confidence Moderate -RuleId 'NEM-PERSIST-001' }
         elseif (Test-FleetAgentName $p.Name) { Add-Finding 'Run key (IoC name)' 'Medium' "$k : $($p.Name) = $v" -Confidence Moderate -RuleId 'NEM-PERSIST-001' }
+        elseif ($v -match $MyDaemonStartRx) { Add-Finding 'Run key starts watchdog.cmd' 'Medium' "$k : $($p.Name) = $v. ThreatLocker: the MyDaemon miner restarts itself through watchdog.cmd from the user Run key." -EvidenceType Persistence -Confidence Moderate -RuleId 'NEM-PERSIST-002' }
         elseif ($v -match $SuspPath -or (Test-CmdIoc $v)) { Add-Finding 'Suspicious Run key' 'Medium' "$k : $($p.Name) = $v" }
     }
 }
@@ -2971,6 +3112,7 @@ $startupDirs = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp
 foreach ($startup in $startupDirs) {
     foreach ($f in Get-ChildItem -LiteralPath $startup -File -Force -ErrorAction SilentlyContinue) {
         if ($f.Name -in 'WinComponent.lnk', 'MicrosoftEdgeUpdate.cmd' -or $f.Name -match '^[0-9a-f]{8}_svc\.cmd$') { Add-Finding 'Startup item (IoC)' 'High' "$($f.FullName) ($($f.LastWriteTime))" }
+        elseif ($f.Name -eq 'MyDaemon-Agent.lnk') { Add-Finding 'MyDaemon miner shortcut' 'Medium' "$($f.FullName) ($($f.LastWriteTime)). ThreatLocker: the miner puts this shortcut to watchdog.cmd in the user and all-users Startup folders." -EvidenceType Persistence -Confidence Moderate -RuleId 'NEM-PERSIST-002' }
         elseif ($f.LastWriteTime -ge $Since -and $f.Name -ne 'desktop.ini') { Add-Finding 'New Startup item' 'Medium' "$($f.FullName) ($($f.LastWriteTime))" }   # desktop.ini: the folder's own settings file, written when a profile is created
     }
 }
@@ -3145,7 +3287,8 @@ $dropGlobs = "$env:ProgramData\DeviceHealth_*", "$env:windir\SystemTemp\nemesis_
     "$env:windir\Temp\nem-rat-staging-*", "$env:SystemDrive\Users\Public\Music\AppVShNotify.exe", "$env:SystemDrive\Users\Public\Music\sspicli.dll",
     "$env:SystemDrive\Users\Public\Downloads\JRService.exe", "$env:SystemDrive\Users\Public\Downloads\JRTools.dll", "$env:SystemDrive\Users\Public\Libraries\runtime.dll",
     "$env:ProgramData\psl.exe", "$env:ProgramData\libpsl-5.dll", "$env:ProgramData\ag834_chisel.exe", "$env:ProgramData\clever.exe", "$env:ProgramData\w\wl.exe",
-    "$env:ProgramData\w\pc_stage.log", "$env:ProgramData\Microsoft\Windows\Caches\WUHealth\layera.ps1", "$env:ProgramData\mk.stdout", "$env:ProgramData\a.bat", "$env:ProgramData\a.b64", "$env:ProgramData\MinerMonitor"
+    "$env:ProgramData\w\pc_stage.log", "$env:ProgramData\Microsoft\Windows\Caches\WUHealth\layera.ps1", "$env:ProgramData\mk.stdout", "$env:ProgramData\a.bat", "$env:ProgramData\a.b64", "$env:ProgramData\MinerMonitor",
+    "$env:windir\Temp\win.exe", "$env:windir\SystemTemp\win.exe", "$env:SystemDrive\Users\*\AppData\Local\Temp\win.exe", "$env:windir\ServiceProfiles\*\AppData\Local\Temp\win.exe"
 foreach ($it in Get-Item -Path $dropGlobs -Force -ErrorAction SilentlyContinue) {
     $r = Get-DropArtifact $it.FullName
     if (-not $r) { continue }
@@ -3166,7 +3309,7 @@ $walked = 0
             $signer = Get-GenericNameSigner $f
             Add-Finding 'Suspicious temp file' (Get-IocFileSeverity $f.Name $recent ([bool]$signer)) "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime))$(if ($signer) { ", validly signed by $signer" })"
         }
-        elseif ($recent -and $f.Name -match $TempNameMediumRx) { Add-Finding 'Suspicious temp file (single vendor)' 'Medium' "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime)). One source reported this name (SOCRadar, Lupovis, Wiz, eSentire, WithSecure, Huntress, Guardz, Acronis, Microsoft, SentinelOne, Threatray or a community post on r/threatintel)." }
+        elseif ($recent -and $f.Name -match $TempNameMediumRx) { Add-Finding 'Suspicious temp file (single vendor)' 'Medium' "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime)). One source reported this name (SOCRadar, Lupovis, Wiz, eSentire, WithSecure, Huntress, Guardz, Acronis, Microsoft, SentinelOne, Threatray, Cynet, watchTowr or a community post on r/threatintel)." }
         if ($recent -and $f.Length -ge 8KB -and (Test-RegistryHiveFile $f.FullName)) { Add-Finding 'Registry hive copy' 'Medium' "$($f.FullName) (created $($f.CreationTime), $($f.Length) bytes): a saved registry hive. Attackers save the SAM, SECURITY and SYSTEM hives to take password hashes offline (SentinelOne, Lupovis); backup and imaging tools also make copies." -EvidenceType PotentialDataExfiltration -Confidence Low }
         if ($recent -and $f.Extension -in '.exe', '.dll', '.ps1', '.tmp', '.zip', '.bat', '' -and $f.Length -lt 100MB) { Test-FileIoc $f.FullName 'temp' }
     }
@@ -3269,7 +3412,7 @@ $walked = 0
         $new = ($f.CreationTime -ge $Since -or $f.LastWriteTime -ge $Since)
         # A saved hive in a web root can be downloaded by anyone: the server holds it, and no web application stores one there.
         if ($new -and $f.Length -ge 8KB -and (Test-RegistryHiveFile $f.FullName)) { Add-Finding 'Registry hive copy in a web root' 'High' "$($f.FullName) (created $($f.CreationTime), $($f.Length) bytes): a saved registry hive that can be downloaded over HTTP. Attackers save the SAM, SECURITY and SYSTEM hives to take password hashes and secrets (SentinelOne, Lupovis). Check the IIS log for requests to it." -EvidenceType PotentialDataExfiltration -Confidence Moderate; continue }
-        if ($new -and $f.Name -match $WebFileNameMediumRx) { Add-Finding 'Reported file name in a web root (single vendor)' 'Medium' "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime)). One vendor reported this name (iisstart.aspx, cache.aspx, *.bak-nm: SentinelOne; NMSPLANT*.txt, s_sam.txt, s_sec.txt, s_sys.txt: Lupovis). Check its content." -EvidenceType PotentialExecutionArtifact -Confidence Low }
+        if ($new -and $f.Name -match $WebFileNameMediumRx) { Add-Finding 'Reported file name in a web root (single vendor)' 'Medium' "$($f.FullName) (created $($f.CreationTime), modified $($f.LastWriteTime)). One vendor reported this name (iisstart.aspx, cache.aspx, *.bak-nm: SentinelOne; NMSPLANT*.txt, s_sam.txt, s_sec.txt, s_sys.txt: Lupovis; GetMachineKey.aspx, aspnet_owa_auth.aspx: Guardz; w.tmp: HoneyLabs). Check its content." -EvidenceType PotentialExecutionArtifact -Confidence Low }
         if ($f.Extension -notin '.aspx', '.ashx', '.asmx', '.asax', '.ascx', '.config', '.dll', '.cshtml', '.q7x') { continue }
         if ($new -and $f.Extension -eq '.dll' -and $f.Length -lt 100MB) {
             Test-FileIoc $f.FullName 'web root'
@@ -3410,6 +3553,15 @@ foreach ($e in Get-Evt -LogName 'Microsoft-Windows-Sysmon/Operational' -Id 1, 3,
         }
         22 { if ($d['QueryName'] -match $DomainRegex) { $nr = Get-NetIocRating ([string]$d['QueryName']); Add-Finding 'Sysmon DNS to IoC domain' $nr.Severity ("{0} | {1} -> {2}" -f $e.TimeCreated, $d['Image'], $d['QueryName']) -Confidence $nr.Confidence -RuleId 'NEM-NET-001' } }
     }
+}
+# Sysmon 7 (image load), where the Sysmon configuration logs it: only the loads of wshom.ocx are read, so this stays fast.
+$classicAsp = [bool]($cfg -and @($cfg.SelectNodes('//globalModules/add') | Where-Object { [string]$_.image -match '\\asp\.dll$' }).Count)
+$wshLoads = @($(if (Get-WinEvent -ListLog 'Microsoft-Windows-Sysmon/Operational' -ErrorAction SilentlyContinue) {
+        Get-Evt -LogName 'Microsoft-Windows-Sysmon/Operational' -Id 7 -Data @{ ImageLoaded = "$env:windir\System32\wshom.ocx", "$env:windir\SysWOW64\wshom.ocx" } }) |
+        ForEach-Object { $d = Get-EvtData $_; if (Get-WshomLoadRating ([string]$d['Image']) $classicAsp) { [pscustomobject]@{ Time = $_.TimeCreated; Image = [string]$d['Image']; Pid = [string]$d['ProcessId'] } } } | Sort-Object Time)
+if ($wshLoads.Count) {
+    $wr = Get-WshomLoadRating $wshLoads[0].Image $classicAsp
+    Add-Finding 'w3wp.exe loaded WScript.Shell (Sysmon 7)' $wr.Severity "$($wshLoads.Count) load(s) of wshom.ocx by the IIS worker process, $($wshLoads[0].Time) to $($wshLoads[-1].Time) (process ids $((@($wshLoads | ForEach-Object Pid) | Select-Object -Unique | Select-Object -First 10) -join ', ')). Exploit pages create WScript.Shell to run commands (ThreatLocker, a public lab test); an application that uses it loads the library too$(if ($classicAsp) { ', and classic ASP is installed here' }). Compare the times with the requests in section 6 and the processes w3wp.exe started." -EvidenceType PotentialExecutionArtifact -Confidence $wr.Confidence -RuleId 'NEM-LOAD-001'
 }
 
 # PowerShell script block logging. This version's own blocks are recognised by content and skipped. Blocks of an earlier
@@ -3576,7 +3728,7 @@ if ($ransomFiles.Count) {
 $KeyRx = 'validationKey|decryptionKey|machineKey|AutoGenKey|connectionString|password|AWS_SECRET_ACCESS_KEY|@@[0-9a-fA-F]{10}:\d+:B@@|NEMESIIS\w*0[0-3]|S-1-5-82-'
 foreach ($td in $tempDirs) {
     foreach ($f in Get-ChildItem -LiteralPath $td -File -Force -ErrorAction SilentlyContinue) {
-        if ($f.Name -notmatch '^(o_[A-Za-z0-9]{6}\.txt|o|e|kh_[oe]f[0-9A-Za-z]+|KB\d+\.tmp|nmx_[0-9a-fA-F]{8}\.txt|nem_[0-9a-fA-F]{8}\.txt|hdbnljaf.*)$') { continue }
+        if ($f.Name -notmatch '^(o_[A-Za-z0-9]{4,6}\.txt|o|e|kh_[oe]f[0-9A-Za-z]+|KB\d+\.tmp|nmx_[0-9a-fA-F]{8}\.txt|nem_[0-9a-fA-F]{8}\.txt|hdbnljaf.*)$') { continue }
         $m = @(Select-String -LiteralPath $f.FullName -Pattern $KeyRx -AllMatches -ErrorAction SilentlyContinue)
         if ($m.Count) {
             $what = ($m | ForEach-Object { $_.Matches } | ForEach-Object { $_.Value } | Select-Object -Unique) -join ', '
@@ -3614,7 +3766,8 @@ foreach ($fw in 'Framework', 'Framework64') { foreach ($v in 'v2.0.50727', 'v4.0
     $cfgFiles += "$env:windir\Microsoft.NET\$fw\$v\Config\machine.config", "$env:windir\Microsoft.NET\$fw\$v\Config\web.config", "$env:windir\Microsoft.NET\$fw\$v\aspnet.config" } }
 $cfgFiles += $webConfigs.ToArray()   # collected during the single web-root walk in section 5
 # shortcut: the key change is taken as the newest write to a config file with an explicit machineKey; a rotation of only the
-# auto-generated keys (registry) is not seen, so its 1316 failures stay Medium. Read the AutoGenKeys write time if that matters.
+# auto-generated keys (registry) is not seen, so its 1316 failures stay Medium. A registry key's write time needs compiled
+# native code, which this script does not load; check the AutoGenKeys write time by hand if that matters.
 $keyChangedAt = $null
 # Microsoft's workaround settings are exposure: Medium while the .NET fix is missing (or its state is unknown), Info after.
 $wsev = if ($buildOk -eq $true) { 'Info' } else { 'Medium' }
@@ -3650,10 +3803,10 @@ foreach ($k in 'HKLM:\SOFTWARE\Microsoft\.NETFramework\AppContext', 'HKLM:\SOFTW
     $v = (Get-ItemProperty -LiteralPath $k -ErrorAction SilentlyContinue).'Switch.System.IO.UseLegacyPathHandling'
     if ([string]$v -eq 'true') { Add-Finding 'ASP.NET workaround not applied' $wsev "${k}: Switch.System.IO.UseLegacyPathHandling is true. $wnote" -EvidenceType Exposure }
 }
-$agk = 'HKLM:\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys'
-if (Test-Path $agk) {
-    $sids = @(Get-ChildItem $agk -ErrorAction SilentlyContinue | ForEach-Object { $_.PSChildName })
-    Add-Finding 'Auto-generated machine keys' 'Info' "$($sids.Count) identity key set(s) under $agk ($($sids -join ', ')) - regenerate if compromised"
+$aspHives = @(Get-ChildItem Registry::HKEY_USERS -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -notmatch '_Classes$' } | ForEach-Object { "Registry::HKEY_USERS\$($_.PSChildName)" })
+foreach ($s in Get-AutoGenKeyStores @('HKLM:\SOFTWARE\Microsoft\ASP.NET', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\ASP.NET') $aspHives) {
+    $what = if ($s.Path -like '*\AutoGenKeys') { "$($s.Ids.Count) identity key set(s) under $($s.Path) ($($s.Ids -join ', '))" } else { "auto-generated keys in a loaded user profile: $($s.Path) ($($s.Ids -join ', '))" }
+    Add-Finding 'Auto-generated machine keys' 'Info' "$what - regenerate if compromised"
 }
 
 # --- 9d. Signs that stolen keys are being USED (forged ViewState / auth cookies). One finding per source address.
@@ -3663,7 +3816,8 @@ $vsFails = @(foreach ($e in Get-Evt -LogName 'Application' -Id 1316) {
         $g = Get-GadgetName $e.Message
         if ($g) { $gadgetCount++; if ($gadgetHits.Count -lt 20) { $gadgetHits.Add([pscustomobject]@{ Event = $e; Gadget = $g }) } }
         if ($e.Message -match 'ViewState|4009') {
-            [pscustomobject]@{ Ip = $(if ($e.Message -match 'User host address:\s*(\S+)') { $Matches[1] } else { '?' }); Time = $e.TimeCreated }
+            $ip = Get-AspNetEventClientIp $e
+            [pscustomobject]@{ Ip = $(if ($ip) { $ip } else { '?' }); Time = $e.TimeCreated }
         }
     })
 $vsRows = @(Group-ViewStateFailures $vsFails $keyChangedAt | Sort-Object @{ e = { @{ High = 0; Medium = 1; Info = 2 }[$_.Severity] } }, @{ e = 'Count'; Descending = $true })
@@ -3674,22 +3828,32 @@ foreach ($g in $vsRows | Select-Object -First 50) {
 $vsFirst = @($vsRows | Where-Object { $_.Severity -ne 'Info' } | ForEach-Object { $_.First } | Sort-Object | Select-Object -First 1)   # for the outcome check
 if ($vsRows.Count -gt 50) { Add-Finding 'ViewState verification failed (1316)' 'Info' "$($vsRows.Count - 50) more source address(es) not listed" }
 
-# Application 1309 "Cannot use a leading .. to exit above the top directory": the exploit's traversal reached ASP.NET
-# (HoneyLabs, citing a public IOC set). Generic scanners can cause it too, so one summary. An error page is an attempt
-# that ASP.NET stopped, also from a listed address: Medium.
-$dotdot = @(Get-Evt -LogName 'Application' -Id 1309 | ForEach-Object {
-        $g = Get-GadgetName $_.Message
-        if ($g) { $gadgetCount++; if ($gadgetHits.Count -lt 20) { $gadgetHits.Add([pscustomobject]@{ Event = $_; Gadget = $g }) } }
-        if (Test-LeadingDotDotError $_.Message) { $_ }
-    } | Sort-Object TimeCreated)
+# Application 1309 and 1310, read once. NEM-APP-001: an ASP.NET 1309 or 1310 event that carries the exploit's code
+# (Get-AspNetEventMarkers). 1309 "Cannot use a leading .. to exit above the top directory": the exploit's traversal reached
+# ASP.NET (HoneyLabs, citing a public IOC set). Generic scanners can cause it too, so one summary. An error page is an
+# attempt that ASP.NET stopped, also from a listed address: Medium.
+$appRows = New-Object System.Collections.Generic.List[object]
+$dotdot = @(foreach ($e in Get-Evt -LogName 'Application' -Id 1309, 1310) {
+        if ($e.ProviderName -like 'ASP.NET*') {
+            $mk = @(Get-AspNetEventMarkers $e.Message)
+            if ($mk.Count) { $appRows.Add([pscustomobject]@{ Id = $e.Id; Time = $e.TimeCreated; Ip = (Get-AspNetEventClientIp $e); Markers = $mk }) }
+        }
+        if ($e.Id -ne 1309) { continue }
+        $g = Get-GadgetName $e.Message
+        if ($g) { $gadgetCount++; if ($gadgetHits.Count -lt 20) { $gadgetHits.Add([pscustomobject]@{ Event = $e; Gadget = $g }) } }
+        if (Test-LeadingDotDotError $e.Message) { $e }
+    })
+$dotdot = @($dotdot | Sort-Object TimeCreated)
+Add-AspNetExploitEventFindings $appRows
+$appFirst = @($appRows | ForEach-Object { $_.Time } | Sort-Object | Select-Object -First 1)   # for the outcome check
 if ($dotdot.Count) {
-    $ips = @($dotdot | ForEach-Object { if ($_.Message -match 'User host address:\s*(\S+)') { $Matches[1] } } | Select-Object -Unique)
+    $ips = @($dotdot | ForEach-Object { Get-AspNetEventClientIp $_ } | Where-Object { $_ } | Select-Object -Unique)
     $listed = @($ips | Where-Object { $_ -match "^$IpRegex$" })
-    Add-Finding 'ASP.NET traversal error (1309)' 'Medium' "$($dotdot.Count) event(s), $($dotdot[0].TimeCreated) to $($dotdot[-1].TimeCreated), from $(if ($ips.Count) { ($ips | Select-Object -First 10) -join ', ' } else { 'unknown' })$(if ($listed.Count) { " (listed: $($listed -join ', '))" }). ASP.NET refused the path with an error." -EvidenceType ExploitationAttempt -Confidence $(if ($listed.Count) { 'Moderate' } else { 'Low' }) -RuleId $(if ($listed.Count) { 'NEM-NET-001' } else { '' })
+    Add-Finding 'ASP.NET traversal error (1309)' 'Medium' "$($dotdot.Count) event(s), $($dotdot[0].TimeCreated) to $($dotdot[-1].TimeCreated), from $(if ($ips.Count) { ($ips | Select-Object -First 10) -join ', ' } else { 'unknown' })$(if ($listed.Count) { " (listed: $($listed -join ', '))" }). ASP.NET refused the path with an error. A successful exploit left no Application event in a public lab test (Patzke, SigmaHQ), so no such event does not show that nothing ran." -EvidenceType ExploitationAttempt -Confidence $(if ($listed.Count) { 'Moderate' } else { 'Low' }) -RuleId $(if ($listed.Count) { 'NEM-NET-001' } else { '' })
 }
 
 foreach ($h in $gadgetHits) {
-    $ip = if ($h.Event.Message -match 'User host address:\s*(\S+)') { $Matches[1] } else { '' }
+    $ip = "$(Get-AspNetEventClientIp $h.Event)"
     # The request fields are left out (Get-GadgetName), but an exception message can still quote client text (a page
     # name, for example): a name alone does not prove that ASP.NET deserialized anything.
     Add-Finding 'ViewState gadget in an ASP.NET event' 'Medium' "$($h.Event.TimeCreated) event $($h.Event.Id)$(if ($ip) { " from $ip" }) names $($h.Gadget), a ysoserial.net gadget type, outside the request fields. If ASP.NET met this type while it read a ViewState, that ViewState passed the machine-key check and the sender may have this server's machine key. Read the exception in the event: when it names this type as the type being read, rotate the keys." -EvidenceType PotentialExecutionArtifact -Confidence Low -RuleId 'NEM-VS-001' -Extra @{ SourceIP = $ip }
@@ -3828,7 +3992,7 @@ Invoke-RequestCorrelation -Records $SuspiciousRequests -WindowMinutes $Correlati
 # never "nothing happened". Only when the fix was active before the first attempt are the attempts known to have failed:
 # then the attempt rows are rated Info (Set-ProbeRowsInfo), so probes alone do not flag a patched server.
 $outcomeUnknown = $false; $probesInfo = 0
-$attemptTimes = @(@($script:FirstAttemptUtc) + @($vsFirst) + @(if ($dotdot) { $dotdot[0].TimeCreated }) + @($carrierReads | ForEach-Object { $_.Time }) +
+$attemptTimes = @(@($script:FirstAttemptUtc) + @($vsFirst) + @($appFirst) + @(if ($dotdot) { $dotdot[0].TimeCreated }) + @($carrierReads | ForEach-Object { $_.Time }) +
     @($fwHits | Where-Object { $_ -and $_.Direction -eq 'RECEIVE' } | ForEach-Object { $_.Time }) |
     Where-Object { $_ } | ForEach-Object { ([datetime]$_).ToUniversalTime() } | Sort-Object)
 $exposedNow = [bool]@($Findings | Where-Object { (Test-ExposureRow $_) -and $_.Severity -ne 'Info' }).Count
@@ -3852,7 +4016,7 @@ if ($state) {
     }
 }
 
-Add-Finding 'Keys/exfil note' 'Info' 'Code running inside w3wp.exe can read web.config and keys without starting a process, so no 9b hits does not prove keys are safe. On any server with a High finding: patch and restart first, then rotate all machine keys (explicit + AutoGenKeys), connection strings and service passwords, and invalidate sessions.'
+Add-Finding 'Keys/exfil note' 'Info' 'Code running inside w3wp.exe can read web.config and keys without starting a process, so no 9b hits does not prove keys are safe. On any server with a High finding: patch and restart first, then rotate all machine keys (explicit, and auto-generated: AutoGenKeys of 4.0.30319.0 and 2.0.50727.0, also under WOW6432Node, and the HKU profile keys of the pool identities), connection strings and service passwords, and invalidate sessions. A pool recreated with the same name gets the same SID and keeps its old auto-generated key (Dalili), and servers cloned from one image made after the keys were generated share them.'
 
 foreach ($x in Get-ExclusionReport) { Add-Finding 'Excluded rule' 'Info' "$($x.Text). Left out of this report with -ExcludeRule." -EvidenceType Context }
 
@@ -3951,8 +4115,10 @@ if ($high) {
 HIGH findings need urgent investigation as a LIKELY compromise (a High finding is high-urgency, not proof):
   1. Isolate it. Preserve IIS + HTTPERR logs, C:\Windows\Temp, Temporary ASP.NET Files and suspicious files BEFORE changing anything.
   2. Install the Dec-2026 .NET Framework update + Windows cumulative update, restart.
-  3. Then rotate ASP.NET machine keys (web.config, root web.config, machine.config; clear HKLM\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys
-     and recycle the app pools so new keys are generated), connection strings and service-account passwords; invalidate sessions.
+  3. Then rotate ASP.NET machine keys (web.config, root web.config, machine.config; clear the pool identities' entries, or the
+     whole key, under HKLM\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys and 2.0.50727.0\AutoGenKeys, also under WOW6432Node,
+     and the AutoGenKey values in HKU\<SID>\Software\Microsoft\ASP.NET, then recycle the app pools so new keys are generated; a pool
+     recreated with the same name keeps its SID and old key), connection strings and service-account passwords; invalidate sessions.
      Patching does NOT invalidate stolen keys. Rotate on every node of a web farm.
   4. Remove web shells and persistence only after evidence is preserved and steps 2-3 are done (one operator put back
      removed shells within minutes); rebuild if activity went beyond discovery commands.
