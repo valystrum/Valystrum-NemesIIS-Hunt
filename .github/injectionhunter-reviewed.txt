@@ -16,3 +16,6 @@ InjectionRisk.UnsafeEscaping|Valystrum-NemesIIS-Hunt.ps1|($Text -replace $SelfRx
 # after checking that the property exists (Get-SummaryField). Neither runs text from a log, a file or a parameter.
 InjectionRisk.UnsafeEscaping|Valystrum-NemesIIS-Hunt.ps1|$Message -replace '(?im)^[ \t]*(Client IP|Port|Referer|Path|User-Agent|User agent|ViewState|Request URL|Request path|User host address|User):.*$', ''
 InjectionRisk.StaticPropertyInjection|Merge-HuntReports.ps1|$Summary.$Name
+# Reviewed 2026-12-30 (2.14.0): a literal ForEach-Object script block that reads the fixed event field "ProcessId" of a
+# Sysmon 7 event; the rule matches the word "Process" in it. No member name comes from a log, a file or a parameter.
+InjectionRisk.ForeachObjectInjection|Valystrum-NemesIIS-Hunt.ps1|ForEach-Object { $d = Get-EvtData $_; if (Get-WshomLoadRating ([string]$d['Image']) $classicAsp) { [pscustomobject]@{ Time = $_.TimeCreated; Image = [string]$d['Image']; Pid = [string]$d['ProcessId'] } } }

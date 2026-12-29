@@ -6,6 +6,60 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-12-30
+
+A fix for the registry audit check, ASP.NET error events that carry the exploit's code, the CVE-2026-105519 request
+shape, and new first-hand reports from Field Effect, HoneyLabs, ReversingLabs, Seqrite, ThreatLocker, Guardz, Forescout
+and Sophos. Every new value was checked again against its source before it was added.
+
+### Fixed
+- `NEM-AUDIT-003` never matched. It looked for the file access codes `%%4416` and `%%4419` in registry 4663 events, but
+  registry events write `%%4432` (Query key value) and `%%4435` (Enumerate sub-keys) (Huntress, Hayabusa). It now uses
+  the registry codes, and also sees a read of a pool identity's own key under `HKEY_USERS`.
+- The ViewState (1316), traversal error (1309) and gadget rows took the next line's label (`User:`) as the client
+  address when an event's address was empty. They now say it is unknown, and read the address from the event data when
+  the message is translated.
+
+### Changed
+- The breakout checks in compiled page records, page assembly strings and IIS logs also accept a VB hex or octal number
+  (`&HF`, `&amp;HF`, `%26HF`) where they expected digits (Dalili).
+- A `+` that stands for a space in a logged path counts as a space in the traversal checks and in `NEM-HTTP-001`
+  (`/..+/`, `Shared+Sub+New`) (Patzke, SigmaHQ). `NEM-HTTP-001` also knows `popout.aspx` as a page to compile (HoneyLabs).
+- The IIS2Bleed short-name step also matches an encoded tilde (`%7e1`, `%u007e1`) (SigmaHQ).
+- Command output files `o_<4 to 6 characters>.txt`; before, only 6 (Guardz).
+- `MachineKeySection` counts as machine-key access in command lines and in new web files (Guardz).
+- The auto-generated key inventory also lists the .NET 2.0 keys, the 32-bit registry view and the keys in loaded user
+  profiles. The rotation advice names them, and says that a pool recreated with the same name keeps its SID and its old
+  key (Dalili).
+- `NEM-CMD-001` also finds `reg query` of the ASP.NET key (Huntress) and `daemon.exe --config config.json` (ThreatLocker).
+- The ASP.NET traversal error (1309) says that a successful exploit left no Application event in a public lab test
+  (Patzke), so a missing event does not show that nothing ran.
+- `143.198.171[.]155`, `64.225.113[.]131`, `77.239.124[.]139` and `68.164.5[.]179` are High: a second vendor gives the
+  same role. `85.11.167[.]176` is Moderate and no longer expires (Field Effect: its payload ran a command).
+  `43.133.180[.]96` expires on 2027-01-29 instead of 2027-01-10, as it was still sending on 2026-12-29 (HoneyLabs).
+  18 other records name a new source or role.
+
+### Added
+- 33 indicators, 829 in all, from Field Effect, HoneyLabs, ReversingLabs, Seqrite, ThreatLocker, Guardz, Forescout and
+  Sophos. 12 of them are Low with an expiry date: addresses that only sent a probe or a request that failed to compile,
+  and cloud hosts.
+- `NEM-APP-001` (Medium): an ASP.NET 1309 or 1310 event whose text carries the exploit's code. A 1310 event means the
+  request reached the page compiler. The check matches characters, not English words, so translated events match too
+  (Patzke, Hayabusa, Seqrite).
+- `NEM-HTTP-013` (Medium): the CVE-2026-105519 request shape, a `..` segment right before and right after the `?`
+  (Microsoft, Dalili). It points to the Windows patch row and does not count as a NemesIIS attempt.
+- `NEM-CMD-002` (Medium): exploit check markers in a command that the web server started: `WRITE_OK`, `nemes_ews`,
+  `ZCANARY` and `dnslog.cn`, and Microsoft's `HELLO_`, `MARKER_` and `echo "===` together with a URL (HoneyLabs, Guardz,
+  Cynet, Microsoft).
+- `NEM-PERSIST-002` (Medium): the MyDaemon miner's persistence: the `MyDaemon` service, a task described as
+  "Background agent." that runs `watchdog.cmd`, a Run value that starts `watchdog.cmd`, and `MyDaemon-Agent.lnk` in a
+  Startup folder (ThreatLocker, OffSec).
+- `NEM-LOAD-001` (Medium): `w3wp.exe` loaded `wshom.ocx`, the WScript.Shell library, where Sysmon logs image loads
+  (ThreatLocker, Patzke). Low confidence when classic ASP is installed, as old applications use it too.
+- Medium file names: `win.exe` directly in a Temp folder (Field Effect, HoneyLabs); `nemes_ews`, `svchost2.exe`,
+  `ncl.b64` and `poc_nemesiis_rce.txt` in Temp folders (Guardz, Cynet, watchTowr); `GetMachineKey.aspx`,
+  `aspnet_owa_auth.aspx` (Guardz) and `w.tmp` (HoneyLabs) in web roots.
+
 ## [2.13.0] - 2026-12-18
 
 Compiled exploit pages, the NEMGUARD guard, IIS2Bleed range requests and new first-hand reports from SentinelOne,
